@@ -29,6 +29,8 @@ export const WORKFLOW_LIMITS = {
   url: 2000,
   /** A webhook secret. Long enough for anything a generator produces, short enough to be a header. */
   secret: 200,
+  /** The most retries a step may be given. Past this it is not a retry, it is a loop. */
+  retries: 5,
   headers: 20,
   headerField: 500,
   /** How far from the origin a node may sit. Far enough to never notice; close enough to bound. */
@@ -133,6 +135,13 @@ export interface AgentStepConfig {
   /** Empty or absent means the CLI's own default. */
   model?: string;
   permissionMode?: PermissionMode;
+  /**
+   * Extra attempts after a failure, 0 to `WORKFLOW_LIMITS.retries`. Offered on this kind and on
+   * HTTP because those are the two that fail for reasons that pass: a rate limit, a service that
+   * was restarting. A git read or a condition fails the same way every time, and a retry there
+   * would only make the wait longer before you are told.
+   */
+  retries?: number;
 }
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -148,6 +157,8 @@ export interface HttpStepConfig {
   url?: string;
   headers?: HttpHeader[];
   body?: string;
+  /** Extra attempts after a failure, 0 to `WORKFLOW_LIMITS.retries`. See `AgentStepConfig.retries`. */
+  retries?: number;
 }
 
 /**

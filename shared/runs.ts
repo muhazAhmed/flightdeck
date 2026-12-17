@@ -49,6 +49,12 @@ export interface RunStep {
   error?: RunError;
   /** Set on a branch: which way it went. */
   branchTaken?: BranchOutput;
+  /**
+   * How many times this step was tried. Absent or 1 means it ran once. Only the last attempt's
+   * output and error are kept: what failed three times in a row failed for one reason, and three
+   * copies of it in the panel is three times the reading for none of the information.
+   */
+  attempts?: number;
 }
 
 export interface Run {
@@ -103,10 +109,15 @@ export const RUN_LIMITS = {
   /** Total steps one run may execute. A graph may legally contain a cycle, so something has to
    *  stop it, and a number the user can be told beats a hang. */
   steps: 200,
-  /** Runs kept per workflow. Older files are deleted when a new run finishes. */
+  /** Runs kept per workflow. The oldest by write time are deleted whenever a run is written. */
   history: 20,
   /** How long one HTTP step may take before it is a failure. */
-  httpTimeoutMs: 30_000
+  httpTimeoutMs: 30_000,
+  /** The most times a step may be retried, on top of the first try. */
+  retries: 5,
+  /** The wait before retry n, multiplied by n: 2s, then 4s, then 6s. Long enough for a service to
+   *  come back, short enough that a person watching does not think it has hung. */
+  retryDelayMs: 2000
 } as const;
 
 /**

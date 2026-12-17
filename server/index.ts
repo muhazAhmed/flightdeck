@@ -72,6 +72,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   });
 }
 
+// Runs the last process died under: nothing to resume, but the record should say what happened.
+runner.recoverInterrupted((message) => app.log.info(message));
+
 await app.listen({ port: PORT, host: '127.0.0.1' });
 
 // Only once the server is up: a schedule that fired during startup would run a graph before the

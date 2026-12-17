@@ -221,7 +221,8 @@ the trigger node.
 
 Types are in `shared/runs.ts`. A run is `{id, workflowId, workflowName, version, status, startedAt, endedAt,
 steps: RunStep[], error?, startedBy?, triggerBody?}`; each `RunStep` is `{stepId, name, kind, status, startedAt, endedAt, output, error?,
-branchTaken?}`. `RunStatus` is `running | succeeded | failed | stopped`; `RunStepStatus` is
+branchTaken?, attempts?}`. `attempts` is how many times the step was tried; absent or 1 means once. Only the last attempt's `output` and
+`error` are kept. `RunStatus` is `running | succeeded | failed | stopped`; `RunStepStatus` is
 `running | succeeded | failed | skipped`. Errors inside a run are `{message, detail?, code?}`, `detail` being the
 real stderr, HTTP body or exception text. `startedBy` is `manual | webhook | schedule` and is optional: a run file
 written before webhooks existed has none. A run started by a schedule trigger's timer has `startedBy: 'schedule'`;
@@ -257,7 +258,22 @@ connection aborts its agent. Closing the tab detaches a listener and the run car
 mid-run changes nothing for that run.
 
 Stored at `~/.flightdeck/runs/<workflowId>/<runId>.json`; both ids are checked against a UUID pattern before
-they reach a path. The last 20 runs per workflow are kept.
+they reach a path. The last 20 runs per workflow are kept, oldest by file write time deleted first.
+
+**A run file exists from the moment the run starts.** It is rewritten when each step starts, when each step ends
+and when the run ends, so a file whose status is `running` is either a run in flight or one the server died under.
+At startup the server marks every such file `stopped`, with `error.message` "Flight Deck stopped while this run was
+going." and a `detail` saying nothing was resumed and the repository should be checked, and marks any step still
+`running` as `skipped` with the output "Interrupted.". The list endpoint prefers the in-memory copy of a run over its
+file when both exist, since the memory copy is the newer. No endpoint was added for any of this; the history list
+in the editor is `GET /api/workflows/:id/runs` and `GET /api/workflows/:id/runs/:runId`, unchanged.
+
+**Retries.** An `agent` or `http` step's `config` may carry `retries`: an integer from 0 to 5 (`WORKFLOW_LIMITS.retries`),
+the extra attempts after a failure. `PATCH /api/workflows/:id` refuses anything else with `BAD_GRAPH` ("asks for a number
+of retries between 0 and 5"). Other step kinds do not offer it, and the runner ignores it there. Retry n waits
+`RUN_LIMITS.retryDelayMs` (2000 ms) times n, so 2s, 4s, 6s; a stop ends the wait at once. While it waits the stream
+sends a `step-output` chunk saying which attempt failed and how long until the next; that chunk is not kept in the stored
+output.
 
 ### Webhooks
 

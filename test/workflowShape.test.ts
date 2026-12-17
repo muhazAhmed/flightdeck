@@ -110,3 +110,12 @@ test('lists are lists and objects are objects', () => {
   assert.match(stepsProblem([null]) ?? '', /object/i);
   assert.match(triggerProblem(null) ?? '', /object/i);
 });
+
+test('a step may ask for retries, within reason', () => {
+  const base = { id: 'call', name: 'Call', kind: 'http' as const, position: { x: 0, y: 0 } };
+  assert.equal(stepsProblem([{ ...base, config: { retries: 3 } }]), null);
+  assert.equal(stepsProblem([{ ...base, config: {} }]), null, 'absent means none');
+  for (const bad of [-1, 6, 1.5, '2']) {
+    assert.match(String(stepsProblem([{ ...base, config: { retries: bad } }])), /retries/);
+  }
+});

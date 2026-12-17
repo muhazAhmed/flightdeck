@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Run, RunEvent, RunStep } from '@shared/runs';
+import type { Run, RunEvent, RunStep, RunSummary } from '@shared/runs';
 import { runsApi } from '../runsApi';
 
 /** How often an open editor asks whether a webhook started this workflow behind its back. */
@@ -10,6 +10,8 @@ export interface RunState {
   /** Set when the run could not be started, or the stream broke. Never a summary of either. */
   error: { message: string; detail?: string } | null;
   starting: boolean;
+  /** Every run this workflow has on disk, newest first. Refreshed on the same tick as the watcher. */
+  history: RunSummary[];
 }
 
 /**
@@ -25,7 +27,7 @@ export interface RunState {
  * having one.
  */
 export function useWorkflowRun(workflowId: string) {
-  const [state, setState] = useState<RunState>({ run: null, error: null, starting: false });
+  const [state, setState] = useState<RunState>({ run: null, error: null, starting: false, history: [] });
 
   const queue = useRef<RunEvent[]>([]);
   const frame = useRef<number | null>(null);
@@ -35,6 +37,8 @@ export function useWorkflowRun(workflowId: string) {
   /** What is on screen, so the watcher can tell a new run from the one already being shown. */
   const shown = useRef<string | null>(null);
   shown.current = state.run?.id ?? null;
+  /** Set while the user is reading a run they chose from the history, rather than the newest one. */
+  const picked = useRef(false);
 
   const applyQueued = useCallback(() => {
     frame.current = null;
@@ -120,8 +124,13 @@ export function useWorkflowRun(workflowId: string) {
       try {
         const { runs, runningId } = await runsApi.list(workflowId);
         if (cancelled) return;
+        setState((previous) => ({ ...previous, history: runs }));
         if (runningId && following.current !== runningId) {
           void follow(runningId);
+        } else if (picked.current) {
+          // The user is reading an old run. Nothing may yank it out from under them; a run that
+          // starts while they read it is caught by the branch above, which is the one case where
+          // the live thing matters more than the one they chose.
         } else if (!runningId && runs[0] && runs[0].id !== shown.current) {
           // A run that began and ended between two of these — a webhook over a graph of fast steps
           // — is never streamed to anyone. It is still the last thing this workflow did.
@@ -151,20 +160,42 @@ export function useWorkflowRun(workflowId: string) {
   );
 
   const start = useCallback(async () => {
-    setState({ run: null, error: null, starting: true });
+    picked.current = false;
+    setState((previous) => ({ ...previous, run: null, error: null, starting: true }));
     try {
       const run = await runsApi.start(workflowId);
-      setState({ run, error: null, starting: false });
+      setState((previous) => ({ ...previous, run, error: null, starting: false }));
       void follow(run.id);
     } catch (err) {
       const problem = err as { message?: string; detail?: string };
-      setState({
+      setState((previous) => ({
+        ...previous,
         run: null,
         starting: false,
         error: { message: problem.message ?? 'Could not start this run.', detail: problem.detail }
-      });
+      }));
     }
   }, [workflowId, follow]);
+
+  /** Show a run from the history. Detaches from any stream, because that run is over. */
+  const show = useCallback(
+    async (runId: string) => {
+      controller.current?.abort();
+      following.current = null;
+      picked.current = true;
+      try {
+        const run = await runsApi.read(workflowId, runId);
+        setState((previous) => ({ ...previous, run, error: null, starting: false }));
+      } catch (err) {
+        const problem = err as { message?: string; detail?: string };
+        setState((previous) => ({
+          ...previous,
+          error: { message: problem.message ?? 'Could not open that run.', detail: problem.detail }
+        }));
+      }
+    },
+    [workflowId]
+  );
 
   const stop = useCallback(async () => {
     const runId = state.run?.id;
@@ -177,7 +208,7 @@ export function useWorkflowRun(workflowId: string) {
   }, [workflowId, state.run?.id]);
 
   const running = state.run?.status === 'running';
-  return { ...state, running, start, stop };
+  return { ...state, running, start, stop, show };
 }
 
 /** Fold stream events into the run. Pure, so an attach-late snapshot and a live tail agree. */

@@ -245,6 +245,24 @@ A run adds no token.
 - **Colour only for the outcome.** Check is `--success` and cross is `--danger`; those are the only coloured
   marks, and they carry a shape as well, so nothing relies on hue. Running uses `--text-secondary` and skipped `--text-muted`.
   A `stopped` run is not a failure and uses neither. Green and red remain semantic.
+- **History button.** An `IconButton` with a clock-arrow icon in the panel header, before Stop and Close. Its label is
+  "Earlier runs (N)" and becomes "Hide earlier runs" while open. It is absent when there is no run other than the one
+  on screen.
+- **History list.** Opens under the header as a list capped at 16rem high that scrolls, on `--surface-2` at 60%, with a
+  `--border-subtle` bottom edge. One row per older run, newest first, hover to `--surface-2`: the same status mark as a
+  step, "how long ago" in `--text-secondary` (12.5px) followed by how it started in `--text-muted` ("webhook",
+  "schedule", "by hand"), and the duration at the right, tabular, 11.5px `--text-muted` (an ellipsis while it has no
+  end). Picking a row closes the list and loads that run. No colour beyond the marks.
+- **Attempts label.** In a step row, `--text-muted` 11px "N attempts", between the branch badge and the kind. Shown
+  only when N is above 1.
+
+### Step inspector: On failure
+
+The `agent` and `http` forms end with an **On failure** select, the same select as the form's other fields: "No retry",
+"Retry once", then "Retry 2 times" to "Retry 5 times". Its hint is `--text-muted` and states the waits outright
+("Waits 2s, 4s between attempts.") with one sentence about the kind: a Claude session is started again from the prompt,
+not resumed; an HTTP step counts any status outside 2xx as a failure. At "No retry" it reads "The run stops at the first
+failure." The other step kinds do not have the field.
 
 ### Trigger inspector: webhook
 

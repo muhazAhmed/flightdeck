@@ -203,13 +203,39 @@ function AgentForm({
         // Empty must clear the field rather than store an invalid mode.
         onChange={(v) => set({ permissionMode: v === '' ? undefined : v })}
       />
+      <RetryField value={config.retries ?? 0} set={set} what="A session that failed is started again from the prompt, not resumed." />
     </>
+  );
+}
+
+/**
+ * Extra attempts, on the two kinds that fail for reasons that pass.
+ *
+ * The waits are stated rather than hidden: a step that silently sat there for twelve seconds before
+ * telling you it failed is a step you would file a bug about.
+ */
+function RetryField({ value, set, what }: { value: number; set: SetConfig; what: string }) {
+  const options = [{ value: '0', label: 'No retry' }];
+  for (let n = 1; n <= WORKFLOW_LIMITS.retries; n += 1) {
+    options.push({ value: String(n), label: n === 1 ? 'Retry once' : `Retry ${n} times` });
+  }
+  const waits = Array.from({ length: value }, (_, i) => `${(2 * (i + 1))}s`).join(', ');
+
+  return (
+    <SelectField
+      label="On failure"
+      value={String(value)}
+      options={options}
+      onChange={(v) => set({ retries: Number(v) })}
+      hint={value === 0 ? <>The run stops at the first failure. {what}</> : <>Waits {waits} between attempts. {what}</>}
+    />
   );
 }
 
 function HttpForm({ config, set }: { config: Extract<WorkflowStep, { kind: 'http' }>['config']; set: SetConfig }) {
   const method = config.method ?? 'GET';
   const headers = config.headers ?? [];
+  const retry = <RetryField value={config.retries ?? 0} set={set} what="Any status outside 2xx counts as a failure." />;
   const setHeader = (index: number, patch: Partial<HttpHeader>) =>
     set({ headers: headers.map((h, i) => (i === index ? { ...h, ...patch } : h)) });
 
@@ -257,6 +283,7 @@ function HttpForm({ config, set }: { config: Extract<WorkflowStep, { kind: 'http
       {METHODS_WITH_BODY.includes(method) ? (
         <TextArea label="Body" value={config.body ?? ''} maxLength={WORKFLOW_LIMITS.text} mono minRows={4} onChange={(v) => set({ body: v })} />
       ) : null}
+      {retry}
     </>
   );
 }

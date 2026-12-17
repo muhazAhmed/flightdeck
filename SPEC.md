@@ -11,8 +11,8 @@ them, and opening one shows a node editor (a canvas) that edits and autosaves th
 built:** a Run button executes a workflow, one step at a time, and the run is kept as a file. Three things start
 a run: that button, a webhook delivery (a webhook trigger fires when something POSTs to `/hooks/<path>`), and a
 schedule trigger (a timer in the server process fires a cron expression, in local time, while Flight Deck is
-running). Missed minutes are not caught up, steps do not run in parallel, and a run does not survive a server
-restart.
+running). Missed minutes are not caught up, steps do not run in parallel, and a run is not resumed after a server
+restart: it is recorded as interrupted instead.
 
 ---
 
@@ -208,7 +208,7 @@ and the runner reads. A trigger may carry an optional `name`. A new workflow sta
 ### Runs
 
 `~/.flightdeck/runs/<workflowId>/<runId>.json` — one file per run, written the same atomic way, the last 20 per
-workflow kept and older ones deleted when a run finishes. Shape in `shared/runs.ts` (`RUN_VERSION = 1`):
+workflow kept, the oldest by file write time deleted. Shape in `shared/runs.ts` (`RUN_VERSION = 1`):
 
 ```json
 {
@@ -217,7 +217,7 @@ workflow kept and older ones deleted when a run finishes. Shape in `shared/runs.
   "startedBy": "webhook", "triggerBody": "{\"ticket\":{\"title\":\"...\"}}",
   "steps": [
     { "stepId": "...", "name": "...", "kind": "agent", "status": "succeeded",
-      "startedAt": "...", "endedAt": "...", "output": "...", "branchTaken": "true" }
+      "startedAt": "...", "endedAt": "...", "output": "...", "branchTaken": "true", "attempts": 2 }
   ]
 }
 ```
@@ -243,6 +243,23 @@ that was chosen. A `note` is `skipped`. A failed step ends the run as `failed`. 
 - `git` runs `status`, `diff` or `stage-all` through `server/git-exec.ts`, in a folder resolved from a project
   id on the server. It never commits, pushes or switches branches (CLAUDE.md rule 6).
 - `branch` compares two values and picks `true` or `false`.
+
+**Retries.** `runWithRetries` wraps `runStep`. `retriesFor` reads `config.retries` for `agent` and `http` steps only,
+and clamps it to 0..`RUN_LIMITS.retries` (5) whatever the file says; every other kind gets 0. After a failure it emits
+a notice as `step-output`, waits `RUN_LIMITS.retryDelayMs` times the attempt number through `sleepUnlessStopped` (which
+polls every 100 ms, so Stop ends the wait and the retrying), then runs the step again. Only the last attempt's outcome
+is recorded, and `RunStep.attempts` is set when there was more than one try. A step stopped by the user is recorded
+`skipped` as before. `WORKFLOW_LIMITS.retries` bounds the field on save (`stepsProblem` in `server/workflowShape.ts`).
+
+**Persistence points.** `persist` writes the whole run file and then prunes. It is called when the run starts
+(`startRun`), when each step starts, when each step ends and in `finish`. Prune sorts by file write time, because a
+run id is a uuid and sorting by name deleted runs in a random order, the newest included. `listRuns` reads the files
+and lets a run in `live` replace its own file's copy, since both can exist at once.
+
+**Recovery at startup.** `server/index.ts` calls `recoverInterrupted` before `app.listen`. It scans every run file,
+and for one still `running` sets the run `stopped` with an explanatory `error`, and any step still `running`
+`skipped` with the output "Interrupted.". It resumes nothing: the run held a live `claude` process that died with the
+server.
 
 The run stream is a subscription: a closed tab does not abort the run, unlike the chat stream. Server shutdown
 stops every run. Routes are in `server/routes/runs.ts`; see API.md.
@@ -324,5 +341,6 @@ Ten route groups, registered in `server/index.ts` and nothing else: **projects**
 
 - Catch-up or backfill for schedules missed while Flight Deck was closed, a queue for schedules or deliveries
   that arrive mid-run, a timezone setting (local time only), cron macros and a seconds field, parallel steps,
-  retries, resuming a run after a server restart, and a log of webhook deliveries.
+  "continue on error", resuming a run after a server restart (an interrupted run is recorded, not resumed), and a log
+  of webhook deliveries.
 - Anything that makes a workflow's outputs reach GitHub or a ticket tracker (see the open question above).

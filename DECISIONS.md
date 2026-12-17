@@ -1150,3 +1150,35 @@ and produced exactly one run.
 
 **Still not built.** Catch-up, a queue, retries, second-level or macro cron syntax, a timezone setting, and anything
 firing while Flight Deck is closed.
+
+## Step retries, interrupted runs, and run history
+
+**Retries only where a failure can pass.** A `retries` count (0 to 5 extra attempts) exists on `agent` and `http`
+steps and nowhere else. Those two fail for reasons that go away: a rate limit, a service that was restarting. A
+`git` read or a `branch` condition fails the same way every time, so a retry there only delays the bad news. The cap
+is 5 because past that it is not a retry, it is a loop, and the run already has a 200-step limit for loops. The waits
+are fixed at 2s, 4s, 6s (2 seconds times the attempt number) and the inspector states them, because a step that sat
+silent before reporting a failure would look hung. A stop ends the wait at once; waiting out a backoff for a run the
+user has abandoned is the opposite of what the button means. Only the last attempt's output and error are kept, with
+the count on the record: what failed three times in a row failed for one reason, and three copies of it is more reading
+for no more information. A Claude step is started again from its prompt, not resumed. This is a retry of one step, not of a run, and not a "continue on error": a step that is
+still failing after its retries ends the run as before. A failed scheduled run is still not run again.
+
+**No resume, only an honest record.** A run holds a live `claude` process, and that process dies with the server, so
+there is nothing to pick up. What was wrong was the record: a run was written only when it ended, so one the server
+died under left no file at all, and a workflow that was halfway through editing a repository looked as though it had
+never run. A run is now written when it starts, when each step starts and when each step ends, and at the next start
+`recoverInterrupted` marks any file still saying `running` as `stopped`, and any step still `running` as `skipped` with
+the output "Interrupted.". The message says nothing was resumed and the repository should be checked, because the step
+it died in may have finished its work. Resuming would mean re-running a step that may already have changed the files.
+
+**History is a list in the panel, not a page.** The server already kept the last 20 runs per workflow and
+`GET /api/workflows/:id/runs` already listed them; nothing on the server API changed. Twenty rows are short enough to
+read and long enough to find the one that failed yesterday, and the run panel is where the person already is. A page
+would be a second place to look at the same run, and a navigation target for a thing opened from one workflow. While
+an old run is being read the 3-second watcher does not replace it; a run that actually starts still does, because a
+live run matters more than the one being read.
+
+**Two bugs found on the way.** Pruning kept "the last 20" by sorting filenames, which are uuids, so it deleted runs in
+a random order, the newest included; it now sorts by file write time. And `listRuns` now prefers a run's in-memory copy
+over its file, since a run is on disk from its start and both exist at once.

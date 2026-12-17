@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, Loader2, Minus, Square, X } from 'lucide-react';
-import type { Run, RunError, RunStatus, RunStep, RunStepStatus } from '@shared/runs';
+import { Check, History, Loader2, Minus, Square, X } from 'lucide-react';
+import type { Run, RunError, RunStatus, RunStep, RunStepStatus, RunSummary } from '@shared/runs';
 import { IconButton } from '@/shared/ui/IconButton';
 import { Note } from './fields';
 
@@ -9,10 +9,14 @@ export interface RunPanelProps {
   /** Set when a run could not be started or its stream broke. */
   error: { message: string; detail?: string } | null;
   starting: boolean;
+  /** Every run on disk for this workflow, newest first. */
+  history: RunSummary[];
   onStop: () => void;
   onClose: () => void;
   /** Click a step row to select it on the canvas. */
   onSelectStep: (stepId: string) => void;
+  /** Open an older run from the history. */
+  onShowRun: (runId: string) => void;
 }
 
 const STATUS_LABELS: Record<RunStatus, string> = {
@@ -94,6 +98,48 @@ function StepMark({ status }: { status: RunStepStatus }) {
   }
 }
 
+/** How long ago, in the one unit that reads at a glance. */
+function ago(iso: string, now: number): string {
+  const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (seconds < 60) return 'just now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86_400)}d ago`;
+}
+
+const STARTED_BY: Record<string, string> = { webhook: 'webhook', schedule: 'schedule', manual: 'by hand' };
+
+/**
+ * The runs before this one.
+ *
+ * A list rather than a page: the server keeps the last twenty per workflow, which is short enough
+ * to read and long enough to find the one that failed yesterday.
+ */
+function HistoryList({ runs, now, onPick }: { runs: RunSummary[]; now: number; onPick: (id: string) => void }) {
+  return (
+    <ul className="flex max-h-64 flex-col overflow-y-auto border-b border-border-subtle bg-surface-2/60">
+      {runs.map((entry) => (
+        <li key={entry.id}>
+          <button
+            type="button"
+            onClick={() => onPick(entry.id)}
+            className="flex w-full items-center gap-2 px-4 py-2 text-left hover:bg-surface-2"
+          >
+            <StepMark status={entry.status === 'running' ? 'running' : entry.status === 'succeeded' ? 'succeeded' : entry.status === 'failed' ? 'failed' : 'skipped'} />
+            <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-secondary">
+              {ago(entry.startedAt, now)}
+              <span className="ml-1.5 text-text-muted">{STARTED_BY[entry.startedBy ?? 'manual']}</span>
+            </span>
+            <span className="shrink-0 tabular-nums text-[11.5px] text-text-muted">
+              {entry.endedAt ? formatDuration(Date.parse(entry.endedAt) - Date.parse(entry.startedAt)) : '…'}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function StepItem({ step, now, onSelect }: { step: RunStep; now: number; onSelect: () => void }) {
   const stepError: RunError | undefined = step.error;
   return (
@@ -114,6 +160,10 @@ function StepItem({ step, now, onSelect }: { step: RunStep; now: number; onSelec
             {String(step.branchTaken)}
           </span>
         ) : null}
+        {/* Said only when it is true: "1 attempt" on every row would be noise on every row. */}
+        {step.attempts && step.attempts > 1 ? (
+          <span className="shrink-0 text-[11px] text-text-muted">{step.attempts} attempts</span>
+        ) : null}
         <span className="text-[11px] text-text-muted">{step.kind}</span>
         <span className="text-[11px] tabular-nums text-text-muted">
           {step.status === 'skipped' ? '' : elapsed(step.startedAt, step.endedAt, now)}
@@ -129,17 +179,37 @@ function StepItem({ step, now, onSelect }: { step: RunStep; now: number; onSelec
   );
 }
 
-export function RunPanel({ run, error, starting, onStop, onClose, onSelectStep }: RunPanelProps) {
+export function RunPanel({ run, error, starting, history, onStop, onClose, onSelectStep, onShowRun }: RunPanelProps) {
   const running = run?.status === 'running';
   const now = useNow(running);
+  const [showHistory, setShowHistory] = useState(false);
+  // Older runs only: the one on screen is already on screen.
+  const others = history.filter((entry) => entry.id !== run?.id);
 
   return (
     <aside aria-label="Run" className="flex h-full w-[340px] shrink-0 flex-col overflow-y-auto border-l border-border-subtle bg-surface-1">
       <header className="flex items-center gap-1 border-b border-border-subtle px-4 py-2.5">
         <h2 className="min-w-0 flex-1 truncate text-[13px] font-medium text-text-primary">Run</h2>
+        {others.length > 0 ? (
+          <IconButton
+            label={showHistory ? 'Hide earlier runs' : `Earlier runs (${others.length})`}
+            icon={<History className="size-4" />}
+            onClick={() => setShowHistory((open) => !open)}
+          />
+        ) : null}
         {running ? <IconButton label="Stop the run" icon={<Square className="size-4" />} onClick={onStop} /> : null}
         <IconButton label="Close the run panel" icon={<X className="size-4" />} onClick={onClose} />
       </header>
+      {showHistory ? (
+        <HistoryList
+          runs={others}
+          now={now}
+          onPick={(id) => {
+            setShowHistory(false);
+            onShowRun(id);
+          }}
+        />
+      ) : null}
       <div className="flex flex-col gap-3 p-4">
         {run ? (
           <p className="text-[13px] text-text-secondary">

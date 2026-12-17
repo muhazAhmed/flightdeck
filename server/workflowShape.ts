@@ -112,6 +112,13 @@ export function stepsProblem(value: unknown): string | null {
     if (where) return where;
     if (!isObject(step.config)) return `Step "${step.name}" needs a config object.`;
     if (JSON.stringify(step.config).length > CONFIG_BYTES) return `Step "${step.name}" carries too much config.`;
+    // Retries make the runner loop, so the bound is enforced here and not only in the editor.
+    const retries = (step.config as { retries?: unknown }).retries;
+    if (retries !== undefined) {
+      if (typeof retries !== 'number' || !Number.isInteger(retries) || retries < 0 || retries > WORKFLOW_LIMITS.retries) {
+        return `Step "${step.name}" asks for a number of retries between 0 and ${WORKFLOW_LIMITS.retries}.`;
+      }
+    }
   }
   return null;
 }

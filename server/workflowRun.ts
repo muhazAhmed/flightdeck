@@ -11,7 +11,7 @@
  * detaches a listener, it does not abort the work. Stopping is something a person asks for.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Chat, UiEvent } from '@shared/types';
 import {
@@ -87,9 +87,13 @@ function persist(run: Run): void {
 function prune(workflowId: string): void {
   const dir = runsDir(workflowId);
   if (!existsSync(dir)) return;
+  // By write time, not by name. A run id is a uuid, so sorting the filenames sorted history into a
+  // random order and deleted whichever runs happened to sort first — including the newest.
   const files = readdirSync(dir)
     .filter((name) => name.endsWith('.json'))
-    .sort();
+    .map((name) => ({ name, at: mtime(join(dir, name)) }))
+    .sort((a, b) => a.at - b.at)
+    .map((entry) => entry.name);
   const stale = files.slice(0, Math.max(0, files.length - RUN_LIMITS.history));
   for (const name of stale) {
     try {
@@ -97,6 +101,14 @@ function prune(workflowId: string): void {
     } catch {
       /* a file we cannot delete is not worth failing a run over */
     }
+  }
+}
+
+function mtime(path: string): number {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
   }
 }
 
@@ -139,16 +151,13 @@ export function listRuns(workflowId: string): RunSummary[] {
       }
     }
   }
-  // A live run is not on disk until it ends, so it is added here or it would be missing from the
-  // list for exactly as long as it is interesting.
+  // A run is written to disk when it starts as well as when it ends, so the copy in memory is the
+  // newer one whenever both exist: it wins.
+  const byId = new Map(runs.map((run) => [run.id, run]));
   for (const entry of live.values()) {
-    if (entry.run.workflowId === workflowId) runs.push(entry.run);
+    if (entry.run.workflowId === workflowId) byId.set(entry.run.id, entry.run);
   }
-  const seen = new Set<string>();
-  return runs
-    .filter((run) => (seen.has(run.id) ? false : seen.add(run.id)))
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-    .map(summariseRun);
+  return [...byId.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).map(summariseRun);
 }
 
 export function runningRunId(workflowId: string): string | null {
@@ -175,6 +184,56 @@ export async function stopRun(runId: string): Promise<boolean> {
   return true;
 }
 
+/**
+ * Close the books on runs this process never finished.
+ *
+ * A run holds a live `claude` process, so there is nothing to resume — the work it was doing ended
+ * with the process that was doing it. What can be fixed is the record: a file still saying
+ * `running` when no run is running is a lie the UI would show forever, and leaving nothing at all
+ * (what happened before runs were written at their start) is worse, because a workflow that was
+ * halfway through editing a repository looked like it had never run.
+ */
+export function recoverInterrupted(log?: (message: string) => void): number {
+  const root = join(stateDir(), 'runs');
+  if (!existsSync(root)) return 0;
+  let repaired = 0;
+
+  for (const workflowId of readdirSync(root)) {
+    if (!isOurId(workflowId)) continue;
+    const dir = join(root, workflowId);
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.json')) continue;
+      let run: Run;
+      try {
+        const parsed: unknown = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+        if (!isRun(parsed) || parsed.status !== 'running') continue;
+        run = parsed;
+      } catch {
+        continue;
+      }
+      run.status = 'stopped';
+      run.endedAt = new Date().toISOString();
+      run.error = {
+        message: 'Flight Deck stopped while this run was going.',
+        detail:
+          'The run ended with the process that was running it. Nothing was resumed: a step that was in flight may have finished its work, so check the repository before running it again.'
+      };
+      for (const step of run.steps) {
+        if (step.status === 'running') {
+          step.status = 'skipped';
+          step.endedAt = run.endedAt;
+          step.output = step.output || 'Interrupted.';
+        }
+      }
+      writeFileSync(join(dir, name), `${JSON.stringify(run, null, 2)}\n`, 'utf8');
+      repaired += 1;
+      log?.(`runs: marked "${run.workflowName}" (${run.id}) as interrupted`);
+    }
+  }
+
+  return repaired;
+}
+
 /** Stop everything on shutdown: an orphaned agent keeps editing a repo nobody is watching. */
 export async function shutdownRuns(): Promise<void> {
   await Promise.all([...live.keys()].map((id) => stopRun(id)));
@@ -196,6 +255,7 @@ interface StepOutcome {
   output: string;
   error?: RunError;
   branchTaken?: 'true' | 'false';
+  attempts?: number;
 }
 
 /**
@@ -231,6 +291,10 @@ export function startRun(
     stopping: false
   };
   live.set(run.id, entry);
+  // Written now, not only at the end. A run that the server dies under used to leave nothing at
+  // all, so a workflow that was halfway through editing a repository looked like it had never run;
+  // `recoverInterrupted` turns this record into an honest "interrupted" on the next start.
+  persist(run);
   void execute(workflow, entry);
   return { run };
 }
@@ -282,8 +346,11 @@ async function execute(workflow: Workflow, entry: Live): Promise<void> {
     };
     run.steps.push(record);
     emit(entry, { type: 'step-start', step: record });
+    // Also written here, so a run the server dies under names the step it died in. That step is
+    // the one whose work you have to go and look at.
+    persist(run);
 
-    const outcome = await runStep(step, context, entry, record);
+    const outcome = await runWithRetries(step, context, entry, record);
 
     // Killing an agent mid-sentence makes it report a failure. It did not fail, it was stopped, and
     // a log full of red for a button the user pressed themselves is a lie.
@@ -298,8 +365,13 @@ async function execute(workflow: Workflow, entry: Live): Promise<void> {
     record.endedAt = new Date().toISOString();
     if (outcome.error) record.error = outcome.error;
     if (outcome.branchTaken) record.branchTaken = outcome.branchTaken;
+    if (outcome.attempts) record.attempts = outcome.attempts;
     putOutput(context, step.name, record.output, record.status);
     emit(entry, { type: 'step-end', step: record });
+    // Written again after every step. The point of keeping an interrupted run is knowing what it
+    // had already done to a repository before it stopped, and a file holding only "it started"
+    // answers nothing.
+    persist(run);
 
     if (entry.stopping) {
       finish(entry, 'stopped');
@@ -336,6 +408,56 @@ function finish(entry: Live, status: Run['status'], error?: RunError): void {
   emit(entry, { type: 'run-end', run });
   entry.listeners.clear();
   live.delete(run.id);
+}
+
+/** How many extra attempts a step asked for, clamped to something that is still a retry. */
+function retriesFor(step: WorkflowStep): number {
+  const asked = step.kind === 'http' || step.kind === 'agent' ? (step.config.retries ?? 0) : 0;
+  if (!Number.isFinite(asked)) return 0;
+  return Math.min(Math.max(Math.trunc(asked), 0), RUN_LIMITS.retries);
+}
+
+/**
+ * Run a step, and try again if it failed and was told to.
+ *
+ * Only the last attempt is kept, and the count goes on the record — see `RunStep.attempts`. A stop
+ * ends the retrying immediately: waiting out a backoff for a run the user has already abandoned is
+ * the opposite of what the button means.
+ */
+async function runWithRetries(
+  step: WorkflowStep,
+  context: RunContext,
+  entry: Live,
+  record: RunStep
+): Promise<StepOutcome> {
+  const retries = retriesFor(step);
+  let outcome = await runStep(step, context, entry, record);
+
+  for (let attempt = 1; attempt <= retries; attempt += 1) {
+    if (outcome.status !== 'failed' || entry.stopping) break;
+    const wait = RUN_LIMITS.retryDelayMs * attempt;
+    emit(entry, {
+      type: 'step-output',
+      stepId: record.stepId,
+      chunk: `\n[attempt ${attempt} failed — trying again in ${wait / 1000}s]\n`
+    });
+    if (!(await sleepUnlessStopped(wait, entry))) break;
+    record.attempts = attempt + 1;
+    outcome = await runStep(step, context, entry, record);
+  }
+
+  if (record.attempts !== undefined) outcome.attempts = record.attempts;
+  return outcome;
+}
+
+/** Wait, unless the run is stopped first. False means it was. */
+async function sleepUnlessStopped(ms: number, entry: Live): Promise<boolean> {
+  const step = 100;
+  for (let waited = 0; waited < ms; waited += step) {
+    if (entry.stopping) return false;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(step, ms - waited)));
+  }
+  return !entry.stopping;
 }
 
 async function runStep(

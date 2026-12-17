@@ -297,9 +297,11 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
             run={run.run}
             error={run.error}
             starting={run.starting}
+            history={run.history}
             onStop={() => void run.stop()}
             onClose={() => setShowRun(false)}
             onSelectStep={(stepId) => select({ kind: 'step', id: stepId })}
+            onShowRun={(runId) => void run.show(runId)}
           />
         ) : null}
       </div>
