@@ -1,0 +1,267 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Redo2, Undo2 } from 'lucide-react';
+import type { BranchOutput, StepKind, StepPosition, WorkflowTrigger } from '@shared/workflows';
+import { useProjects } from '@/features/projects/useProjects';
+import { Button } from '@/shared/ui/Button';
+import { IconButton } from '@/shared/ui/IconButton';
+import { Canvas } from './Canvas';
+import { Inspector } from './Inspector';
+import { StepPalette } from './StepPalette';
+import {
+  NODE_WIDTH,
+  TRIGGER_SIZE,
+  canvasToScreen,
+  nodeHeight,
+  snap,
+  DEFAULT_VIEWPORT,
+  type Viewport
+} from './geometry';
+import {
+  addStep,
+  connect,
+  connectionProblem,
+  createStep,
+  disconnect,
+  graphWarnings,
+  moveStep,
+  removeStep,
+  renameStep,
+  updateConfig,
+  updateTrigger
+} from './graph';
+import { useWorkflowEditor, type SaveState } from './useWorkflowEditor';
+
+/** Gaps between automatically placed nodes, in canvas units. */
+const COLUMN_GAP = 96;
+const ROW_GAP = 40;
+
+/** The palette floats over the left of the canvas, so a new step must not land under it. */
+const PALETTE_INSET = 300;
+/**
+ * The inspector does not float — it takes its width out of the canvas when it opens. Adding a step
+ * opens it, so a step added while it is shut must allow for the canvas about to narrow by this much.
+ */
+const INSPECTOR_WIDTH = 340;
+const EDGE_MARGIN = 32;
+
+interface WorkflowEditorProps {
+  workflowId: string;
+  onBack: () => void;
+}
+
+/**
+ * The editor: a header, a canvas, and an inspector for whatever is selected.
+ *
+ * This component owns the viewport rather than the canvas, so that "add a step" can mean "put it
+ * where the user is looking" — the palette is outside the canvas and would otherwise have no idea
+ * where that is.
+ */
+export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
+  const editor = useWorkflowEditor(workflowId);
+  const { graph, workflow, selection, apply, commit, select } = editor;
+  const { projects } = useProjects();
+
+  const [viewport, setViewport] = useState<Viewport>(DEFAULT_VIEWPORT);
+  const [size, setSize] = useState({ width: 1200, height: 800 });
+
+  const warnings = useMemo(() => (graph ? graphWarnings(graph) : []), [graph]);
+
+  /**
+   * Where a new step lands: a fresh column to the right of whatever is furthest right, so a graph
+   * built from the palette reads left to right without the user dragging anything. Placing it at
+   * the middle of the viewport instead looked tidy until the second step, which then landed on top
+   * of the first or underneath one of the floating panels.
+   */
+  const addStepOfKind = useCallback(
+    (kind: StepKind) => {
+      if (!graph) return;
+      const height = nodeHeight(kind);
+      const boxes = [
+        {
+          x: graph.trigger.position.x,
+          y: graph.trigger.position.y,
+          w: TRIGGER_SIZE.width,
+          h: TRIGGER_SIZE.height
+        },
+        ...graph.steps.map((step) => ({
+          x: step.position.x,
+          y: step.position.y,
+          w: NODE_WIDTH,
+          h: nodeHeight(step.kind)
+        }))
+      ];
+      const anchor = boxes.reduce((furthest, box) => (box.x + box.w > furthest.x + furthest.w ? box : furthest));
+      let position: StepPosition = {
+        x: snap(anchor.x + anchor.w + COLUMN_GAP),
+        y: snap(anchor.y + (anchor.h - height) / 2)
+      };
+      // A branch's two sides share a column, so stack downwards rather than overlap.
+      while (boxes.some((box) => box.x === position.x && position.y < box.y + box.h && box.y < position.y + height)) {
+        position = { x: position.x, y: snap(position.y + height + ROW_GAP) };
+      }
+
+      const step = createStep(kind, position, graph.steps);
+      apply((current) => addStep(current, step));
+      select({ kind: 'step', id: step.id });
+
+      // Follow the new step if it would appear off-screen or under the palette, moving as little as
+      // possible so the steps it was added after stay in view.
+      const topLeft = canvasToScreen(position, viewport);
+      const rightEdge = topLeft.x + NODE_WIDTH * viewport.zoom;
+      const bottomEdge = topLeft.y + height * viewport.zoom;
+      const rightLimit = size.width - (selection ? 0 : INSPECTOR_WIDTH) - EDGE_MARGIN;
+      let dx = 0;
+      let dy = 0;
+      if (rightEdge > rightLimit) dx = rightLimit - rightEdge;
+      if (topLeft.x + dx < PALETTE_INSET) dx = PALETTE_INSET - topLeft.x;
+      if (bottomEdge > size.height - EDGE_MARGIN) dy = size.height - EDGE_MARGIN - bottomEdge;
+      if (topLeft.y + dy < EDGE_MARGIN) dy = EDGE_MARGIN - topLeft.y;
+      if (dx !== 0 || dy !== 0) {
+        setViewport((current) => ({ ...current, x: current.x + dx, y: current.y + dy }));
+      }
+    },
+    [graph, size, viewport, selection, apply, select]
+  );
+
+  const deleteSelection = useCallback(() => {
+    if (!selection) return;
+    if (selection.kind === 'step') apply((current) => removeStep(current, selection.id));
+    if (selection.kind === 'edge') apply((current) => disconnect(current, selection.id));
+    // The trigger is not deletable: every graph starts somewhere.
+    if (selection.kind !== 'trigger') select(null);
+  }, [selection, apply, select]);
+
+  // Canvas keys. Bound on the window rather than the canvas element so they work after a click on
+  // the inspector, but ignored while a field has focus — Backspace in a prompt means backspace.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable === true;
+      if (typing) return;
+
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selection) {
+        event.preventDefault();
+        deleteSelection();
+        return;
+      }
+      if (event.key === 'Escape') select(null);
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) editor.redo();
+        else editor.undo();
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+        event.preventDefault();
+        editor.redo();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selection, deleteSelection, select, editor]);
+
+  if (editor.loading) {
+    return <p className="px-10 pt-9 text-[13px] text-text-muted">Opening…</p>;
+  }
+
+  if (editor.error || !graph || !workflow) {
+    return (
+      <div className="px-10 pt-9">
+        <Button onClick={onBack}>
+          <ArrowLeft className="size-4" strokeWidth={1.75} />
+          Workflows
+        </Button>
+        <p className="mt-6 text-[13px] text-text-primary">Could not open this workflow.</p>
+        {editor.error ? (
+          <pre className="mt-2 max-w-[70ch] overflow-auto rounded-control bg-surface-2 p-3 font-mono text-[11.5px] whitespace-pre-wrap text-text-secondary">
+            {editor.error}
+          </pre>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border-subtle bg-surface-1 px-4">
+        <IconButton label="Back to workflows" icon={<ArrowLeft className="size-4" strokeWidth={1.75} />} onClick={onBack} />
+        <input
+          value={workflow.name}
+          onChange={(event) => editor.rename(event.target.value)}
+          maxLength={80}
+          aria-label="Workflow name"
+          className="min-w-0 max-w-[32ch] flex-1 rounded-control border border-transparent bg-transparent px-2 py-1 text-[14px] font-medium text-text-primary hover:border-border-subtle focus:border-accent-bright focus:outline-none"
+        />
+        <SaveBadge state={editor.saveState} />
+        <div className="flex-1" />
+        <IconButton
+          label="Undo"
+          icon={<Undo2 className="size-4" strokeWidth={1.75} />}
+          disabled={!editor.canUndo}
+          onClick={editor.undo}
+        />
+        <IconButton
+          label="Redo"
+          icon={<Redo2 className="size-4" strokeWidth={1.75} />}
+          disabled={!editor.canRedo}
+          onClick={editor.redo}
+        />
+      </header>
+
+      <div className="relative flex min-h-0 flex-1">
+        <Canvas
+          graph={graph}
+          selection={selection}
+          warnings={warnings}
+          viewport={viewport}
+          onViewportChange={setViewport}
+          onSizeChange={setSize}
+          onSelect={select}
+          onNodeDrag={(id: string, position: StepPosition) => apply((current) => moveStep(current, id, position), { transient: true })}
+          onGestureEnd={commit}
+          onConnect={(from: string, to: string, branchLabel?: BranchOutput) =>
+            apply((current) => connect(current, from, to, branchLabel))
+          }
+          onDisconnect={(edgeId: string) => apply((current) => disconnect(current, edgeId))}
+          connectionProblem={(from, to, branchLabel) => connectionProblem(graph, from, to, branchLabel)}
+        />
+
+        <StepPalette onAdd={addStepOfKind} />
+
+        {selection ? (
+          <Inspector
+            selection={selection}
+            graph={graph}
+            projects={projects}
+            warnings={warnings}
+            onRenameStep={(id: string, name: string) => apply((current) => renameStep(current, id, name))}
+            onConfigChange={(id: string, patch: Record<string, unknown>) =>
+              apply((current) => updateConfig(current, id, patch))
+            }
+            onTriggerChange={(patch: Partial<WorkflowTrigger>) => apply((current) => updateTrigger(current, patch))}
+            onDelete={deleteSelection}
+            onClose={() => select(null)}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Whether the work is on disk, in four words or fewer.
+ *
+ * Shown always rather than only when something is wrong: autosave that is invisible is autosave you
+ * do not trust, and "Saved" beside the name is the whole reason there is no save button.
+ */
+function SaveBadge({ state }: { state: SaveState }) {
+  const text: Record<SaveState, string> = {
+    clean: 'Saved',
+    pending: 'Unsaved changes',
+    saving: 'Saving…',
+    error: 'Not saved'
+  };
+  return (
+    <span className={`text-[12px] ${state === 'error' ? 'text-danger' : 'text-text-muted'}`}>{text[state]}</span>
+  );
+}

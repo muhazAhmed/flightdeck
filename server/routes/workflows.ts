@@ -1,11 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import { summarise, type Workflow, type WorkflowSummary } from '@shared/workflows';
+import { WORKFLOW_LIMITS, summarise, type Workflow, type WorkflowSummary } from '@shared/workflows';
 import * as workflows from '../workflows.js';
+import { graphProblem } from '../workflowShape.js';
 import { badRequest, notFound } from '../errors.js';
-
-/** Long enough for a sentence, short enough that a name still fits on a card. */
-const NAME_MAX = 80;
-const DESCRIPTION_MAX = 300;
 
 export async function workflowRoutes(app: FastifyInstance): Promise<void> {
   // Summaries, not whole graphs: the list draws rows, and a page of full graphs would grow with
@@ -20,24 +17,38 @@ export async function workflowRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Body: { name?: string; description?: string } }>('/api/workflows', async (req, reply) => {
     const name = req.body?.name?.trim();
     if (!name) return badRequest(reply, 'A workflow needs a name.');
-    if (name.length > NAME_MAX) return badRequest(reply, `A name can be at most ${NAME_MAX} characters.`);
+    if (name.length > WORKFLOW_LIMITS.name) {
+      return badRequest(reply, `A name can be at most ${WORKFLOW_LIMITS.name} characters.`);
+    }
     const description = req.body?.description?.trim() ?? '';
-    if (description.length > DESCRIPTION_MAX) {
-      return badRequest(reply, `A description can be at most ${DESCRIPTION_MAX} characters.`);
+    if (description.length > WORKFLOW_LIMITS.description) {
+      return badRequest(reply, `A description can be at most ${WORKFLOW_LIMITS.description} characters.`);
     }
     return workflows.create(name, description);
   });
 
+  /**
+   * The canvas's save, and also how a workflow is renamed.
+   *
+   * The whole graph arrives each time rather than a diff — it is a few kilobytes, and a patch
+   * protocol would be more to get wrong than the bytes are worth on localhost. Every field is
+   * checked before anything is written (see server/workflowShape.ts): the editor is the only
+   * caller today, and a bug in it must not be able to leave a file the editor cannot reopen.
+   */
   app.patch<{ Params: { id: string }; Body: Partial<Workflow> }>('/api/workflows/:id', async (req, reply) => {
+    const stored = workflows.read(req.params.id);
+    if (!stored) return notFound(reply, 'No such workflow.');
+
     const { name, description, trigger, steps, edges } = req.body ?? {};
-    if (name !== undefined && (!name.trim() || name.length > NAME_MAX)) {
-      return badRequest(reply, `A name must be 1 to ${NAME_MAX} characters.`);
+    if (name !== undefined && (!name.trim() || name.length > WORKFLOW_LIMITS.name)) {
+      return badRequest(reply, `A name must be 1 to ${WORKFLOW_LIMITS.name} characters.`);
     }
-    if (description !== undefined && description.length > DESCRIPTION_MAX) {
-      return badRequest(reply, `A description can be at most ${DESCRIPTION_MAX} characters.`);
+    if (description !== undefined && description.length > WORKFLOW_LIMITS.description) {
+      return badRequest(reply, `A description can be at most ${WORKFLOW_LIMITS.description} characters.`);
     }
-    if (steps !== undefined && !Array.isArray(steps)) return badRequest(reply, 'steps must be a list.');
-    if (edges !== undefined && !Array.isArray(edges)) return badRequest(reply, 'edges must be a list.');
+
+    const problem = graphProblem({ trigger, steps, edges }, stored.steps);
+    if (problem) return badRequest(reply, problem, 'BAD_GRAPH');
 
     const patch: Partial<Workflow> = {};
     if (name !== undefined) patch.name = name.trim();

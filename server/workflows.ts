@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { type Workflow, WORKFLOW_VERSION } from '@shared/workflows';
+import { DEFAULT_TRIGGER_POSITION, type Workflow, WORKFLOW_VERSION } from '@shared/workflows';
 import { stateDir } from './platform.js';
 
 function dir(): string {
@@ -78,8 +78,8 @@ export function create(name: string, description = ''): Workflow {
     description,
     version: WORKFLOW_VERSION,
     // Manual, because it is the only trigger that needs nothing else configured before the
-    // workflow can be tried.
-    trigger: { kind: 'manual', config: {} },
+    // workflow can be tried. It has a position because it is a node on the canvas.
+    trigger: { kind: 'manual', config: {}, position: { ...DEFAULT_TRIGGER_POSITION } },
     steps: [],
     edges: [],
     createdAt: now,

@@ -194,6 +194,26 @@ One sidebar, one page, nothing floating. `AppShell` renders the sidebar and whic
 - **Chat** is a single scrolling transcript with a prompt box under it. Prose streams inline; each tool call is a
   collapsible card; Markdown is rendered.
 
+## The workflow canvas
+
+`client/features/workflows/editor/`. Every value is an existing token; the canvas adds none.
+
+- **Surface.** A dot grid on the ground: `radial-gradient(var(--border) 1px, transparent 1px)`, the tile sized to
+  twice the 8px snap grid and scaled with zoom, offset so dots sit where nodes snap. Panning moves the dots with
+  the content.
+- **Node cards.** `--surface-1` with a `--border` edge and `--radius-card`, no shadow (separation by surface).
+  Selected is `--accent-bright` border plus an `--accent-subtle` ring. A `note` has a dashed border on
+  `--surface-2` and no ports, so it reads as a label rather than a step. A step that is incomplete carries a
+  small `--warn` dot, and the inspector lists the reason in words.
+- **Ports.** Small circles half outside the card: an input on the left, an output on the right (a `branch` has
+  two outputs, `true` and `false`). A port being connected to takes `--accent-bright`.
+- **Edges.** Bezier curves in `--border` with an arrowhead; the selected or hovered edge is `--accent-bright`.
+  An edge leaving a branch's `false` output is **dashed**; `true` is solid. A connection being dragged is a
+  dashed ghost edge in `--accent-bright`; one that would be refused turns `--danger` and the refusal card says why.
+- **Branch labels use weight, not colour.** `true` and `false` are told apart by dash pattern and by label
+  weight (`true` is medium weight and secondary ink, `false` regular weight and muted ink). Green and red are semantic only (succeeded and failed), and a branch is a condition, not an outcome:
+  a false branch is not a failure.
+
 ## Shared UI primitives
 
 `client/shared/ui/`, six files, ours (no component library):

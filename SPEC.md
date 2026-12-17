@@ -7,8 +7,9 @@ Not deployed. Not multi-user. No auth. Runs on `localhost` on one machine.
 
 **Status, plainly:** the app shell, project import, a Claude chat, a universal terminal and settings are
 built. A workflow is a graph stored as a JSON file, and the Workflows page can list, create and delete
-them. **The node editor and the runner are not built.** Everything below about what a workflow will *do*
-is intent recorded in `shared/workflows.ts`, not behaviour.
+them, and opening one shows a node editor (a canvas) that edits and autosaves the graph. **The runner is not
+built:** nothing executes a workflow. Everything below about what a workflow will *do* is intent recorded in
+`shared/workflows.ts`, not behaviour.
 
 ---
 
@@ -93,8 +94,12 @@ Fastify (Node, 127.0.0.1)
 ### The five pages
 
 - **Workflows** (landing page). Lists workflows (name, description, step count, trigger, last edited), creates
-  them (`NewWorkflowDialog`) and deletes them. There is no editor or canvas; the store carries a
-  `selectedWorkflowId` for when there is one.
+  them (`NewWorkflowDialog`) and deletes them. Opening one (the store's `selectedWorkflowId`) shows the node
+  editor in `client/features/workflows/editor/`, a canvas built by hand with no graph library:
+  `WorkflowEditor` (page), `Canvas` (pan, zoom, drag, connect), `StepNode` / `TriggerNode`, `EdgeLayer`,
+  `Inspector`, `StepPalette`, `fields`. Two modules are pure and tested: `geometry.ts` (coordinate spaces, zoom,
+  bezier edge paths, fit) and `graph.ts` (graph edits, connection rules, warnings). `useWorkflowEditor` loads the
+  workflow, keeps 50 undo steps and autosaves through `PATCH` 700ms after the last edit.
 - **Projects.** Import a local git repository from a folder browser, or remove one (removal also drops that
   project's chats and never touches the folder). The server also has a rename / default-permission-mode PATCH
   that no page uses. These are what workflows are meant to act on.
@@ -178,10 +183,24 @@ aside as `state.corrupt-<n>.json` rather than overwritten.
 ```
 
 `~/.flightdeck/workflows/<uuid>.json` — one file per workflow, written the same way. Shape in
-`shared/workflows.ts`: `id`, `name`, `description`, `version`, a `trigger` (`manual` | `webhook` |
-`schedule`), `steps` (kinds `agent` | `http` | `git` | `branch` | `note`, each with a position and a free
-`config`), `edges`, timestamps. Those kinds are a declaration of what a step may become; none of them runs
-yet. A new workflow starts with the manual trigger and no steps. See API.md for the routes.
+`shared/workflows.ts`: `id`, `name`, `description`, `version`, a `trigger`, `steps`, `edges`, timestamps.
+
+```json
+{
+  "id": "<uuid>", "name": "...", "description": "...", "version": 1,
+  "trigger": { "kind": "manual", "config": {}, "position": { "x": 0, "y": 0 } },
+  "steps": [ { "id": "...", "kind": "agent", "name": "...", "position": { "x": 0, "y": 0 }, "config": {} } ],
+  "edges": [ { "id": "...", "from": "trigger", "to": "<step id>", "branchLabel": "true" } ],
+  "createdAt": "...", "updatedAt": "..."
+}
+```
+
+The trigger (`manual` | `webhook` | `schedule`) is stored beside `steps` and not in it, because every graph has
+exactly one and it cannot be deleted, but it has a position like any node. Step kinds are `agent` | `http` |
+`git` | `branch` | `note`, each with a position and a `config` for its kind. An edge's `from` is a step id or
+`trigger`; `branchLabel` (`true` | `false`) appears only on edges leaving a `branch`. The server validates the
+graph on every `PATCH` (`server/workflowShape.ts`, error `BAD_GRAPH`). These shapes are what the editor writes;
+none of them runs yet. A new workflow starts with the manual trigger and no steps. See API.md for the routes.
 
 ---
 
@@ -203,10 +222,9 @@ Eight route groups, registered in `server/index.ts` and nothing else: **projects
 - **Windows spawning.** argv arrays only; `node-pty` needs a native build; shell detection is per machine.
 - **The CLI's surface drifts.** Re-capture `docs/stream-sample.jsonl` when the CLI version changes.
 - **Workflow shape churn.** `WORKFLOW_VERSION` exists so a reader can tell a file written before the shape
-  changed. Nothing migrates yet, because nothing but the list page reads these files.
+  changed. Nothing migrates yet, because only the list page and the editor read these files.
 
 ## Not built (and not promised)
 
-- The workflow editor (a canvas to place and wire steps).
 - The workflow runner (executing steps, triggers, run history).
 - Anything that makes a workflow's outputs reach GitHub or a ticket tracker (see the open question above).

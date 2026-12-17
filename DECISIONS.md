@@ -978,3 +978,29 @@ docs should not add a push path, and should not describe one as planned.
 
 *Decided by:* the owner. *Would settle it:* a statement of which reading applies, and for reading 2 the
 conditions above.
+
+---
+
+### 2026-12-17 · The workflow canvas is hand-built, not React Flow
+
+**Decision.** The node editor draws its own canvas: pan, zoom, drag, ports, bezier edges and the connect gesture
+are about a dozen small files in `client/features/workflows/editor/`. No React Flow, no other graph library.
+
+**Why.**
+
+- **No new dependency.** CLAUDE.md rule 7 asks for a reason for every dependency, and "it draws boxes and
+  lines" is the reason a library would have given. React Flow brings its own stylesheet, store and node model
+  to bend around our tokens (rule 1: no hardcoded colour) and our shape in `shared/workflows.ts`.
+- **Small enough to read in one sitting.** The graph here is five step kinds, one trigger and edges. The code
+  for that is smaller than the configuration needed to teach a general-purpose library our connection rules.
+  A reader can follow a drag from pointer event to saved JSON without learning a framework.
+- **Geometry and rules stay pure and testable.** `geometry.ts` (coordinate spaces, zoom about a point, edge
+  paths, fit) and `graph.ts` (edits, what may connect to what, warnings) take plain values and return plain
+  values, so `test/workflowGeometry.test.ts` and `test/workflowGraph.test.ts` run them with no DOM. The server
+  validates the same shape in `server/workflowShape.ts`. A library would put these rules inside its own state.
+- **The file is the model.** A workflow is one JSON file whose nodes already carry `position`; the canvas
+  reads and writes exactly that, with no mapping layer between a library's node objects and ours.
+
+**Cost accepted.** No minimap, no multi-select, no box-select, no edge rerouting, no auto-layout, and keyboard
+and touch handling are only what was written. If those become needed, that is the moment to reconsider, with
+this entry as the baseline. The runner is still not built; this decision is about drawing and editing only.

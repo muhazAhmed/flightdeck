@@ -5,7 +5,9 @@ import { Button } from '@/shared/ui/Button';
 import { ConfirmDialog, type ConfirmRequest } from '@/shared/ui/ConfirmDialog';
 import { IconButton } from '@/shared/ui/IconButton';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { useWorkspace } from '@/store/workspace';
 import { NewWorkflowDialog } from './NewWorkflowDialog';
+import { WorkflowEditor } from './editor/WorkflowEditor';
 import { useWorkflows } from './useWorkflows';
 
 /** The trigger, said in a word and an icon. Never colour alone — a chip has to read in grayscale. */
@@ -28,6 +30,24 @@ export function WorkflowsPage() {
   const { workflows, loading, unreachable, reload, create, remove } = useWorkflows();
   const [creating, setCreating] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const openId = useWorkspace((s) => s.selectedWorkflowId);
+  const open = useWorkspace((s) => s.selectWorkflow);
+
+  // The editor replaces the list rather than sitting beside it: a canvas wants the whole window,
+  // and the list is one keystroke away.
+  // Re-read on the way back: the editor has been saving behind the list's back, so its step counts
+  // and timestamps are stale by the time anyone sees them again.
+  if (openId) {
+    return (
+      <WorkflowEditor
+        workflowId={openId}
+        onBack={() => {
+          open(null);
+          void reload();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -61,6 +81,7 @@ export function WorkflowsPage() {
               <WorkflowCard
                 key={workflow.id}
                 workflow={workflow}
+                onOpen={() => open(workflow.id)}
                 onDelete={() =>
                   setConfirm({
                     title: `Delete ${workflow.name}?`,
@@ -80,19 +101,42 @@ export function WorkflowsPage() {
       <NewWorkflowDialog
         open={creating}
         onOpenChange={setCreating}
-        onCreate={(name, description) => create(name, description)}
+        // Straight into the canvas: a workflow you have just named is one you want to draw.
+        onCreate={async (name, description) => {
+          const created = await create(name, description);
+          if (created) open(created.id);
+          return created;
+        }}
       />
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
     </div>
   );
 }
 
-function WorkflowCard({ workflow, onDelete }: { workflow: WorkflowSummary; onDelete: () => void }) {
+function WorkflowCard({
+  workflow,
+  onOpen,
+  onDelete
+}: {
+  workflow: WorkflowSummary;
+  onOpen: () => void;
+  onDelete: () => void;
+}) {
   const trigger = TRIGGERS[workflow.trigger];
   return (
-    <li className="group rounded-card border border-border-subtle bg-surface-1 p-4 shadow-card transition-shadow duration-(--duration-fast) hover:shadow-raise">
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="truncate text-[14px] font-medium tracking-[-0.01em] text-text-primary">{workflow.name}</h2>
+    <li className="group relative rounded-card border border-border-subtle bg-surface-1 p-4 shadow-card transition-shadow duration-(--duration-fast) hover:shadow-raise focus-within:border-accent-bright">
+      {/* The whole card opens it. A button stretched behind the content rather than wrapped around
+          it, because a button inside a button is invalid and the delete control lives in here too. */}
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={`Open ${workflow.name}`}
+        className="absolute inset-0 z-0 rounded-card focus:outline-none"
+      />
+      <div className="relative z-10 flex items-start justify-between gap-3">
+        <h2 className="pointer-events-none truncate text-[14px] font-medium tracking-[-0.01em] text-text-primary">
+          {workflow.name}
+        </h2>
         <IconButton
           label={`Delete ${workflow.name}`}
           icon={<Trash2 className="size-4" strokeWidth={1.75} />}
@@ -101,10 +145,10 @@ function WorkflowCard({ workflow, onDelete }: { workflow: WorkflowSummary; onDel
           onClick={onDelete}
         />
       </div>
-      <p className="mt-1 line-clamp-2 min-h-[2lh] text-[12.5px] text-text-muted">
+      <p className="pointer-events-none relative z-10 mt-1 line-clamp-2 min-h-[2lh] text-[12.5px] text-text-muted">
         {workflow.description || 'No description.'}
       </p>
-      <div className="mt-4 flex items-center gap-2 text-[11.5px] text-text-muted">
+      <div className="pointer-events-none relative z-10 mt-4 flex items-center gap-2 text-[11.5px] text-text-muted">
         <span className="inline-flex items-center gap-1 rounded-chip bg-surface-2 px-1.5 py-0.5">
           <trigger.Icon className="size-3" strokeWidth={2} />
           {trigger.label}

@@ -1,36 +1,84 @@
 /**
- * What a workflow is, as stored on disk and as sent over the wire.
+ * What a workflow is, as stored on disk, sent over the wire, and drawn on the canvas.
  *
- * A workflow is a graph the user draws: a trigger, then steps that call a project, an MCP server or
- * an HTTP API, wired together. This file deliberately describes the SHAPE and not yet the running
- * of it — steps and edges are the stable part, and the editor and the runner are being built on top
- * of them. Anything a step needs that is specific to its kind lives in its own `config`, so adding
- * a kind never changes this file's other types.
+ * A workflow is a graph the user draws: a trigger, then steps that call a project, an HTTP API or a
+ * condition, wired together. This file describes the SHAPE. The editor builds and validates against
+ * it; the runner, which is not built yet, will read the same thing. A declared step kind is not an
+ * implemented one — nothing here executes.
  *
  * One JSON file per workflow under the Flight Deck data directory. No database: this is one machine
  * and a handful of graphs, and a file is something the user can read, copy and version themselves.
  */
+import type { PermissionMode } from './types';
 
 /** Bumped when a stored file's shape changes in a way a reader must notice. */
 export const WORKFLOW_VERSION = 1;
 
 /**
+ * Caps, in one place because both halves enforce them: the editor stops you before you type past
+ * them, and the server refuses anything that got past the editor. They are generous for a human and
+ * tight enough that one workflow file stays something you can open and read.
+ */
+export const WORKFLOW_LIMITS = {
+  steps: 100,
+  edges: 300,
+  name: 80,
+  description: 300,
+  stepName: 60,
+  /** Prompts and note text. */
+  text: 8000,
+  url: 2000,
+  headers: 20,
+  headerField: 500,
+  /** How far from the origin a node may sit. Far enough to never notice; close enough to bound. */
+  coordinate: 100_000
+} as const;
+
+/**
  * What starts a run.
  *
- * `manual` is the only one that needs nothing else to exist, which is why it is the default for a
- * new workflow — a workflow you cannot run until you have also configured a webhook is a workflow
- * you cannot try.
+ * `manual` is the only one that needs nothing else to exist, which is why it is what a new workflow
+ * gets — a workflow you cannot try until you have also configured a webhook is a workflow you
+ * cannot try.
  */
 export type TriggerKind = 'manual' | 'webhook' | 'schedule';
 
+export interface ManualTriggerConfig {
+  /** Optional note shown on the trigger node: what a person should know before starting it by hand. */
+  note?: string;
+}
+
+export interface WebhookTriggerConfig {
+  /** The path Flight Deck would listen on. Declared, not yet served. */
+  path?: string;
+  secret?: string;
+}
+
+export interface ScheduleTriggerConfig {
+  /** A cron expression, kept as text: validating it belongs with the scheduler that will run it. */
+  cron?: string;
+}
+
+export type TriggerConfig = ManualTriggerConfig | WebhookTriggerConfig | ScheduleTriggerConfig;
+
 /**
- * What a step does. One kind per thing Flight Deck can actually drive, so an unimplemented kind can
- * never be drawn onto a canvas:
- *   `agent`   — hand a prompt to a Claude session in one of the imported projects
- *   `http`    — call an API (the admin portal, a third-party service)
- *   `git`     — a read or a staging operation in a project, never a push
- *   `branch`  — a condition: route to one of several next steps
- *   `note`    — a label on the canvas; does nothing when the workflow runs
+ * The trigger is a node on the canvas, not a property in a side panel.
+ *
+ * Every graph has exactly one and it cannot be deleted, so it is stored here rather than in `steps`
+ * — but it has a position, because a start you cannot move is a start that ends up behind something.
+ */
+export interface WorkflowTrigger {
+  kind: TriggerKind;
+  config: TriggerConfig;
+  position: StepPosition;
+}
+
+/** The id edges use for the trigger. No step may claim it. */
+export const TRIGGER_ID = 'trigger';
+
+/**
+ * What a step does. One kind per thing Flight Deck can actually drive or decide, so an unbuildable
+ * node can never be dragged onto a canvas.
  */
 export type StepKind = 'agent' | 'http' | 'git' | 'branch' | 'note';
 
@@ -39,36 +87,116 @@ export interface StepPosition {
   y: number;
 }
 
-export interface WorkflowStep {
-  id: string;
-  kind: StepKind;
-  /** What the user called it. Shown on the canvas; never used as an identifier. */
+/** Hand a prompt to a Claude session in one of the imported projects. */
+export interface AgentStepConfig {
+  projectId?: string;
+  prompt?: string;
+  /** Empty or absent means the CLI's own default. */
+  model?: string;
+  permissionMode?: PermissionMode;
+}
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+export interface HttpHeader {
   name: string;
-  position: StepPosition;
-  /**
-   * Everything specific to this kind of step — a prompt and a project id for `agent`, a method and
-   * a URL for `http`. Untyped on purpose: the editor validates a step against its own kind, and a
-   * shared discriminated union here would have to be edited for every new kind.
-   */
-  config: Record<string, unknown>;
+  value: string;
+}
+
+/** Call an API: the admin portal that raised the ticket, or any third-party service. */
+export interface HttpStepConfig {
+  method?: HttpMethod;
+  url?: string;
+  headers?: HttpHeader[];
+  body?: string;
 }
 
 /**
- * A wire from one step to the next.
+ * Git operations a workflow may ask for.
  *
- * `branchLabel` is how a condition's two sides are told apart — it names which output of `from` this
- * edge leaves by, and is absent for a step with only one.
+ * Reads and staging only. Committing, pushing and switching branches are deliberately absent — see
+ * CLAUDE.md rule 6 and the open decision in DECISIONS.md. The list is short on purpose: a kind that
+ * exists here is a promise the runner will have to keep.
  */
-export interface WorkflowEdge {
-  id: string;
-  from: string;
-  to: string;
-  branchLabel?: string;
+export type GitOperation = 'status' | 'diff' | 'stage-all';
+
+export interface GitStepConfig {
+  projectId?: string;
+  operation?: GitOperation;
 }
 
-export interface WorkflowTrigger {
-  kind: TriggerKind;
-  config: Record<string, unknown>;
+/**
+ * How a branch compares its two sides.
+ *
+ * Text comparisons, because everything a step produces arrives as text: an exit code, a diff, an
+ * HTTP body. `matches` is a regular expression; the rest are literal.
+ */
+export type Comparator = 'equals' | 'not-equals' | 'contains' | 'matches' | 'is-empty' | 'is-not-empty';
+
+/** Comparators that use only the left side, so the editor can hide the right-hand field. */
+export const UNARY_COMPARATORS: Comparator[] = ['is-empty', 'is-not-empty'];
+
+/**
+ * A condition: one input, two outputs.
+ *
+ * `left` and `right` are templates — `{{ steps.review.output }}` — resolved when a run happens. The
+ * editor does not resolve them and says so, rather than pretending to preview a value.
+ */
+export interface BranchStepConfig {
+  left?: string;
+  operator?: Comparator;
+  right?: string;
+}
+
+/** A label on the canvas. Does nothing when the workflow runs, which is the point of it. */
+export interface NoteStepConfig {
+  text?: string;
+}
+
+interface StepBase {
+  id: string;
+  /** What the user called it. Shown on the canvas; never used as an identifier. */
+  name: string;
+  position: StepPosition;
+}
+
+export interface AgentStep extends StepBase {
+  kind: 'agent';
+  config: AgentStepConfig;
+}
+export interface HttpStep extends StepBase {
+  kind: 'http';
+  config: HttpStepConfig;
+}
+export interface GitStep extends StepBase {
+  kind: 'git';
+  config: GitStepConfig;
+}
+export interface BranchStep extends StepBase {
+  kind: 'branch';
+  config: BranchStepConfig;
+}
+export interface NoteStep extends StepBase {
+  kind: 'note';
+  config: NoteStepConfig;
+}
+
+/** Discriminated on `kind`, so a switch over a step's config is exhaustive and a new kind breaks the
+ *  build in every place that has to handle it — which is exactly where you want to hear about it. */
+export type WorkflowStep = AgentStep | HttpStep | GitStep | BranchStep | NoteStep;
+
+/** Which way out of a branch an edge leaves by. Absent on every other kind, which has one output. */
+export type BranchOutput = 'true' | 'false';
+
+export const BRANCH_OUTPUTS: BranchOutput[] = ['true', 'false'];
+
+export interface WorkflowEdge {
+  id: string;
+  /** A step id, or `TRIGGER_ID`. */
+  from: string;
+  to: string;
+  /** Set only when `from` is a branch: which of its two outputs this edge leaves by. */
+  branchLabel?: BranchOutput;
 }
 
 export interface Workflow {
@@ -104,3 +232,37 @@ export function summarise(workflow: Workflow): WorkflowSummary {
     updatedAt: workflow.updatedAt
   };
 }
+
+/** Where a new workflow's trigger sits: top-left of the canvas, with room above it for a header. */
+export const DEFAULT_TRIGGER_POSITION: StepPosition = { x: 120, y: 160 };
+
+/**
+ * The step a palette click produces.
+ *
+ * Config starts with the defaults that are safe to assume and nothing else — an HTTP step with no
+ * URL is incomplete and should look it, while an HTTP step that silently defaulted to GET somewhere
+ * is a surprise waiting for the runner.
+ */
+export function newStepConfig(kind: StepKind): WorkflowStep['config'] {
+  switch (kind) {
+    case 'agent':
+      return {};
+    case 'http':
+      return { method: 'GET', headers: [] };
+    case 'git':
+      return { operation: 'status' };
+    case 'branch':
+      return { operator: 'equals' };
+    case 'note':
+      return { text: '' };
+  }
+}
+
+/** The word on the node and in the palette. One noun each; the config says the rest. */
+export const STEP_LABELS: Record<StepKind, string> = {
+  agent: 'Claude',
+  http: 'HTTP request',
+  git: 'Git',
+  branch: 'Condition',
+  note: 'Note'
+};
