@@ -1,7 +1,10 @@
 import { TRIGGER_ID } from '@shared/workflows';
 import type { Selection } from './useWorkflowEditor';
-import type { Graph } from './graph';
+import { edgeAnchor, edgeVisible, groupById, type Graph } from './graph';
+import { boxOfGroup } from './groupLayout';
 import {
+  boxInputPoint,
+  boxOutputPoint,
   branchOutputPoint,
   edgeMidpoint,
   edgePath,
@@ -57,6 +60,7 @@ export function EdgeLayer({ graph, selection, ghost, onSelectEdge, onDisconnect 
       </defs>
 
       {graph.edges.map((edge) => {
+        if (!edgeVisible(graph, edge)) return null;
         const target = stepsById.get(edge.to);
         if (!target) return null;
         let from: Point;
@@ -65,12 +69,29 @@ export function EdgeLayer({ graph, selection, ghost, onSelectEdge, onDisconnect 
         } else {
           const source = stepsById.get(edge.from);
           if (!source) return null;
-          from =
-            source.kind === 'branch'
-              ? branchOutputPoint(source.position, edge.branchLabel ?? 'true')
-              : outputPoint(source.position, source.kind);
+          const anchor = edgeAnchor(graph, edge.from);
+          const group = anchor.kind === 'group' ? groupById(graph, anchor.id) : undefined;
+          const box = group && boxOfGroup(graph, group);
+          if (anchor.kind === 'group') {
+            if (!box) return null;
+            from = boxOutputPoint(box);
+          } else {
+            from =
+              source.kind === 'branch'
+                ? branchOutputPoint(source.position, edge.branchLabel ?? 'true')
+                : outputPoint(source.position, source.kind);
+          }
         }
-        const to = inputPoint(target.position, target.kind);
+        const toAnchor = edgeAnchor(graph, edge.to);
+        let to: Point;
+        if (toAnchor.kind === 'group') {
+          const group = groupById(graph, toAnchor.id);
+          const box = group && boxOfGroup(graph, group);
+          if (!box) return null;
+          to = boxInputPoint(box);
+        } else {
+          to = inputPoint(target.position, target.kind);
+        }
         const path = edgePath(from, to);
 
         const ends = (id: string) => selection?.kind === 'step' && selection.id === id;

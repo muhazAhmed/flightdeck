@@ -49,6 +49,13 @@ const NODE_HEIGHTS: Record<StepKind, number> = {
 
 export const TRIGGER_SIZE = { width: 180, height: 64 };
 
+/** Space between a group's frame and the nodes inside it. */
+export const GROUP_PADDING = 28;
+/** The strip above those nodes that carries the group's name and its collapse control. */
+export const GROUP_HEADER = 34;
+/** A collapsed group is drawn as one node, so it sits in a row of nodes without standing out. */
+export const COLLAPSED_GROUP_SIZE = { width: NODE_WIDTH, height: 80 };
+
 export function nodeHeight(kind: StepKind): number {
   return NODE_HEIGHTS[kind];
 }
@@ -153,6 +160,41 @@ export function boundsOf(boxes: Box[]): Box | null {
     maxY = Math.max(maxY, box.y + box.height);
   }
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/**
+ * The box a group is drawn as, from the boxes of the steps inside it.
+ *
+ * Derived rather than stored, so a group can never disagree with where its members actually are.
+ * Expanded it is their bounds plus padding, with the header above them; collapsed it is one
+ * node-sized box pinned to the same top-left corner, so collapsing moves nothing else on the
+ * canvas and expanding puts it back exactly where it was.
+ *
+ * Null when the group holds nothing: an empty group has no place to be, and drawing it at the
+ * origin would put it on top of the trigger.
+ */
+export function groupBox(memberBoxes: Box[], collapsed: boolean): Box | null {
+  const bounds = boundsOf(memberBoxes);
+  if (!bounds) return null;
+  const x = bounds.x - GROUP_PADDING;
+  const y = bounds.y - GROUP_PADDING - GROUP_HEADER;
+  if (collapsed) return { x, y, ...COLLAPSED_GROUP_SIZE };
+  return {
+    x,
+    y,
+    width: bounds.width + GROUP_PADDING * 2,
+    height: bounds.height + GROUP_PADDING * 2 + GROUP_HEADER
+  };
+}
+
+/** Where an edge arrives at a group box: its left-hand side, vertically centred. */
+export function boxInputPoint(box: Box): Point {
+  return { x: box.x, y: box.y + box.height / 2 };
+}
+
+/** Where an edge leaves a group box: its right-hand side, vertically centred. */
+export function boxOutputPoint(box: Box): Point {
+  return { x: box.x + box.width, y: box.y + box.height / 2 };
 }
 
 /**

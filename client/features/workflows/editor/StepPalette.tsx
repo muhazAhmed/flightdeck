@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { BoxSelect, Plus, X } from 'lucide-react';
 import { STEP_LABELS, type StepKind } from '@shared/workflows';
 import { KIND_STYLE } from '../kinds';
 
 export interface StepPaletteProps {
   onAdd: (kind: StepKind) => void;
+  /** Wrap the selected step in a new group. Off while no step is selected: an empty group has nowhere to be drawn. */
+  onAddGroup: () => void;
+  canAddGroup: boolean;
 }
 
 const ENTRIES: { kind: StepKind; description: string }[] = [
@@ -15,7 +18,7 @@ const ENTRIES: { kind: StepKind; description: string }[] = [
   { kind: 'note', description: 'A label for the canvas. Does nothing when run.' }
 ];
 
-export function StepPalette({ onAdd }: StepPaletteProps) {
+export function StepPalette({ onAdd, onAddGroup, canAddGroup }: StepPaletteProps) {
   const [open, setOpen] = useState(true);
 
   // Collapsible so it never sits on top of the graph the user is trying to read.
@@ -67,6 +70,26 @@ export function StepPalette({ onAdd }: StepPaletteProps) {
           </li>
           );
         })}
+        <li>
+          <button
+            type="button"
+            onClick={onAddGroup}
+            disabled={!canAddGroup}
+            className="flex w-full items-start gap-2.5 rounded-control px-2 py-1.5 text-left hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none disabled:opacity-50 disabled:hover:bg-transparent"
+          >
+            <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-control bg-surface-2 text-text-secondary">
+              <BoxSelect className="size-3.5" />
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="text-[13px] font-medium text-text-primary">Group</span>
+              <span className="text-[12px] leading-snug text-text-muted">
+                {canAddGroup
+                  ? 'Box the selected step; add more from their Group field.'
+                  : 'Select a step first, then box it into a group.'}
+              </span>
+            </span>
+          </button>
+        </li>
       </ul>
     </div>
   );

@@ -17,7 +17,12 @@ import {
 } from '../client/features/workflows/editor/graph.ts';
 
 function emptyGraph(): Graph {
-  return { trigger: { kind: 'manual', config: {}, position: { ...DEFAULT_TRIGGER_POSITION } }, steps: [], edges: [] };
+  return {
+    trigger: { kind: 'manual', config: {}, position: { ...DEFAULT_TRIGGER_POSITION } },
+    steps: [],
+    edges: [],
+    groups: []
+  };
 }
 
 /** A graph with one step of each kind named in `kinds`, wired to nothing. */

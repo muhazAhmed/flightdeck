@@ -1273,3 +1273,32 @@ default, commit only). It adds a commit and rewrites nothing, which is the line 
 still needs the workflow armed. `test/gitWrites.test.ts` now asserts on the real argv: no operation produces a
 `--force`, `--hard` or `--amend`-style flag, `--allow-empty` appears only when asked and only on `commit`, and a commit
 with a blank message is refused.
+
+### 2026-12-17 · Groups: a box around steps, and nothing else
+
+**The problem.** The ticket-to-PR workflow reached eleven nodes, five of which — branch, stage, commit, push,
+open-pr — are one idea wearing five boxes. The owner drew what they wanted instead: four stages, one of them a
+rounded container with the parts inside it. The graph was not too complicated; it was drawn at the wrong altitude.
+
+**What a group is.** A box drawn around some steps, with a name, that can be collapsed to one node-sized box. It is
+NOT a step. It lives in its own `groups` list on the workflow rather than in `steps`, and `server/workflowRun.ts`
+never loads it, so no graph can behave differently for having one. Edges are stored between steps always: collapsing
+changes where a line is drawn, never which steps are joined. `test/workflowGroups.test.ts` asserts that collapsing
+leaves `steps` and `edges` deep-equal, which is the whole safety argument.
+
+**A group has no position.** It is wherever its members are, and its box is derived from their bounds every render.
+The alternative — storing a rectangle and keeping the members inside it — means two copies of the layout and a
+permanent job of keeping them agreeing, with the failure mode of a box that has drifted off its contents. Collapsed,
+the box keeps the same top-left, so shutting one moves nothing else on the canvas.
+
+**Three smaller calls.** Deleting a group deletes the box and keeps the steps: a container that takes its contents
+with it is a trap, and the undo does not undo the moment of thinking five configured steps are gone. Expanding drops
+the `collapsed` key rather than storing `false`, so collapsing and expanding leaves the file byte-identical — open is
+the absence of a decision. And a group that loses its last member is removed, because an empty group cannot be drawn,
+and a box nobody can see is a box nobody can delete; it would sit in the file counting against the limit of 20 with
+no way to reach it.
+
+**The layout consequence, stated plainly.** Because collapsing moves nothing else, a group whose members are laid out
+left to right leaves a hole the width of its members when it shuts. Stacking members vertically avoids that — the box
+is one node wide either way, so a row of boxes stays a row — at the cost of the edges inside an expanded group
+zigzagging, since ports are on the left and right. The stacked layout is what "Ticket to PR" uses.

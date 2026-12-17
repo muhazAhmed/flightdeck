@@ -19,7 +19,9 @@ import {
   type Point,
   type Viewport
 } from './geometry';
-import type { Graph, GraphWarning } from './graph';
+import { stepHidden, stepsInGroup, type Graph, type GraphWarning } from './graph';
+import { boxOfGroup } from './groupLayout';
+import { GroupFrame } from './GroupFrame';
 import { StepNode } from './StepNode';
 import { TriggerNode } from './TriggerNode';
 import type { Selection } from './useWorkflowEditor';
@@ -34,6 +36,11 @@ export interface CanvasProps {
   onSelect: (selection: Selection) => void;
   /** Called on every frame of a node drag — the parent treats these as transient. */
   onNodeDrag: (id: string, position: StepPosition) => void;
+  /** The same, for a group: every member moves, so they arrive together in one change. */
+  onNodesDrag: (moves: { id: string; position: StepPosition }[]) => void;
+  onRenameGroup: (id: string, name: string) => void;
+  onToggleGroup: (id: string) => void;
+  onDeleteGroup: (id: string) => void;
   /** Pointer up at the end of any drag: the parent turns the gesture into one undo entry + save. */
   onGestureEnd: () => void;
   onConnect: (from: string, to: string, branchLabel?: BranchOutput) => void;
@@ -199,6 +206,36 @@ export function Canvas(props: CanvasProps) {
     });
   };
 
+  /** Dragging a group moves its members by one shared, snapped delta, so their layout inside it survives. */
+  const startGroupDrag = (event: PointerEvent<HTMLElement>, groupId: string) => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const origins = stepsInGroup(latest.current.graph, groupId).map((step) => ({ id: step.id, ...step.position }));
+    let moved = false;
+    let lastX = 0;
+    let lastY = 0;
+    track(event, {
+      move: (e) => {
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+        moved = true;
+        const zoom = latest.current.viewport.zoom;
+        const sx = snap(dx / zoom);
+        const sy = snap(dy / zoom);
+        if (sx === lastX && sy === lastY) return;
+        lastX = sx;
+        lastY = sy;
+        latest.current.onNodesDrag(origins.map(({ id, x, y }) => ({ id, position: { x: x + sx, y: y + sy } })));
+      },
+      up: () => {
+        if (moved) latest.current.onGestureEnd();
+      }
+    });
+  };
+
   /**
    * The step under a canvas point. Hit-tested on geometry: a node is a far bigger target than its
    * dot. The slack covers the ports, which hang half outside the node's box — dropping a connection
@@ -207,6 +244,7 @@ export function Canvas(props: CanvasProps) {
   const stepAt = (point: Point): string | null => {
     const slack = PORT_SLACK;
     for (const step of latest.current.graph.steps) {
+      if (stepHidden(latest.current.graph, step.id)) continue; // not drawn, so not a target
       if (step.kind === 'note') continue; // no ports, so nothing can connect to it
       const height = nodeHeight(step.kind);
       if (
@@ -301,6 +339,23 @@ export function Canvas(props: CanvasProps) {
           transformOrigin: '0 0'
         }}
       >
+        {graph.groups.map((group) => {
+          const box = boxOfGroup(graph, group);
+          if (!box) return null;
+          return (
+            <GroupFrame
+              key={group.id}
+              group={group}
+              box={box}
+              stepCount={stepsInGroup(graph, group.id).length}
+              onRename={(name) => props.onRenameGroup(group.id, name)}
+              onToggle={() => props.onToggleGroup(group.id)}
+              onDelete={() => props.onDeleteGroup(group.id)}
+              onDragPointerDown={(event) => startGroupDrag(event, group.id)}
+            />
+          );
+        })}
+
         <EdgeLayer
           graph={graph}
           selection={selection}
@@ -316,7 +371,7 @@ export function Canvas(props: CanvasProps) {
           onPortPointerDown={(event) => startConnection(event, TRIGGER_ID, triggerOutputPoint(graph.trigger.position))}
         />
 
-        {graph.steps.map((step) => (
+        {graph.steps.filter((step) => !stepHidden(graph, step.id)).map((step) => (
           <StepNode
             key={step.id}
             step={step}

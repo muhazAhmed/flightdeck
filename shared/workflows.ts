@@ -37,6 +37,8 @@ export const WORKFLOW_LIMITS = {
   branch: 200,
   headers: 20,
   headerField: 500,
+  /** Boxes on one canvas. Past this they are not organising the graph, they are the graph. */
+  groups: 20,
   /** How far from the origin a node may sit. Far enough to never notice; close enough to bound. */
   coordinate: 100_000
 } as const;
@@ -123,6 +125,27 @@ export interface WorkflowTrigger {
 
 /** The id edges use for the trigger. No step may claim it. */
 export const TRIGGER_ID = 'trigger';
+
+/**
+ * A box drawn around some steps so a graph reads as the few things it does, not as every step it
+ * takes. Branch, stage, commit, push and open-pr are five steps and one idea; this is how the
+ * canvas can say "Publish" without the five stopping being five.
+ *
+ * **A group does not run.** It is not a step, which is why it lives here and not in `steps`: the
+ * runner never loads it, so no graph behaves differently for having one, and collapsing one cannot
+ * change what happens. Edges are stored between STEPS always — a collapsed group only changes where
+ * its members' edges are drawn, never which steps are joined.
+ *
+ * It has no position. A group is wherever its members are, so there is no second copy of the layout
+ * to drift out of step with them, and nothing to fix up when a member moves.
+ */
+export interface WorkflowGroup {
+  id: string;
+  /** What the box is called. The one word the graph should read as from a distance. */
+  name: string;
+  /** Draw it as a single box and hide its members. Purely how it looks; the graph is unchanged. */
+  collapsed?: boolean;
+}
 
 /**
  * What a step does. One kind per thing Flight Deck can actually drive or decide, so an unbuildable
@@ -273,6 +296,11 @@ interface StepBase {
   /** What the user called it. Shown on the canvas; never used as an identifier. */
   name: string;
   position: StepPosition;
+  /**
+   * The group this step is drawn inside, if any. Layout only — the runner never reads it, and a
+   * step in a group runs exactly as it would outside one.
+   */
+  groupId?: string;
 }
 
 export interface AgentStep extends StepBase {
@@ -336,6 +364,8 @@ export interface Workflow {
   trigger: WorkflowTrigger;
   steps: WorkflowStep[];
   edges: WorkflowEdge[];
+  /** Boxes drawn around steps. Absent on every workflow written before groups existed. */
+  groups?: WorkflowGroup[];
   createdAt: string;
   updatedAt: string;
 }

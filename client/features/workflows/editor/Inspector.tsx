@@ -14,6 +14,7 @@ import {
   type HttpHeader,
   type HttpMethod,
   type TriggerKind,
+  type WorkflowGroup,
   type WorkflowStep,
   type WorkflowTrigger
 } from '@shared/workflows';
@@ -28,6 +29,7 @@ export interface InspectorProps {
   projects: Project[];
   warnings: GraphWarning[];
   onRenameStep: (id: string, name: string) => void;
+  onStepGroupChange: (id: string, groupId: string | null) => void;
   onConfigChange: (id: string, patch: Record<string, unknown>) => void;
   onTriggerChange: (patch: Partial<WorkflowTrigger>) => void;
   /** Whether this workflow's git steps may write. Shown on the trigger, warned about on the step. */
@@ -155,9 +157,11 @@ export function Inspector(props: InspectorProps) {
       <StepForm
         step={step}
         projects={props.projects}
+        groups={graph.groups}
         allowPush={props.allowPush}
         warnings={props.warnings.filter((w) => w.stepId === step.id)}
         onRename={props.onRenameStep}
+        onGroupChange={props.onStepGroupChange}
         onConfigChange={props.onConfigChange}
       />
     );
@@ -196,16 +200,20 @@ export function Inspector(props: InspectorProps) {
 function StepForm({
   step,
   projects,
+  groups,
   allowPush,
   warnings,
   onRename,
+  onGroupChange,
   onConfigChange
 }: {
   step: WorkflowStep;
   projects: Project[];
+  groups: WorkflowGroup[];
   allowPush: boolean;
   warnings: GraphWarning[];
   onRename: (id: string, name: string) => void;
+  onGroupChange: (id: string, groupId: string | null) => void;
   onConfigChange: (id: string, patch: Record<string, unknown>) => void;
 }) {
   const set = (patch: Record<string, unknown>) => onConfigChange(step.id, patch);
@@ -213,6 +221,15 @@ function StepForm({
   return (
     <>
       <TextField label="Name" value={step.name} maxLength={WORKFLOW_LIMITS.stepName} onChange={(v) => onRename(step.id, v)} />
+      {groups.length > 0 ? (
+        <SelectField
+          label="Group"
+          value={step.groupId ?? ''}
+          options={[{ value: '', label: 'None' }, ...groups.map((g) => ({ value: g.id, label: g.name || 'Untitled group' }))]}
+          onChange={(v) => onGroupChange(step.id, v === '' ? null : v)}
+          hint="Only changes how the canvas is drawn; the run is the same."
+        />
+      ) : null}
       {step.kind === 'agent' ? <AgentForm config={step.config} projects={projects} set={set} /> : null}
       {step.kind === 'http' ? <HttpForm config={step.config} set={set} /> : null}
       {step.kind === 'git' ? <GitForm config={step.config} projects={projects} allowPush={allowPush} set={set} /> : null}

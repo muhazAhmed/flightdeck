@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, Code2, ListChecks, Play, Redo2, Undo2 } from 'lucide-react';
 import type { RunStepStatus } from '@shared/runs';
-import type { BranchOutput, StepKind, StepPosition, WorkflowTrigger } from '@shared/workflows';
+import { WORKFLOW_LIMITS, type BranchOutput, type StepKind, type StepPosition, type WorkflowTrigger } from '@shared/workflows';
 import { useProjects } from '@/features/projects/useProjects';
 import { Button } from '@/shared/ui/Button';
 import { ConfirmDialog, type ConfirmRequest } from '@/shared/ui/ConfirmDialog';
@@ -24,15 +24,21 @@ import {
   type Viewport
 } from './geometry';
 import {
+  addGroup,
   addStep,
   connect,
   connectionProblem,
+  createGroup,
   createStep,
   disconnect,
   graphWarnings,
   moveStep,
+  removeGroup,
   removeStep,
+  renameGroup,
   renameStep,
+  setGroupCollapsed,
+  setStepGroup,
   updateConfig,
   updateTrigger
 } from './graph';
@@ -153,6 +159,17 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
     },
     [graph, size, viewport, selection, apply, select]
   );
+
+  /** Box the selected step in a new group; further members come from each step's Group field. */
+  const groupSelectedStep = useCallback(() => {
+    if (!graph || selection?.kind !== 'step') return;
+    const group = createGroup(`Group ${graph.groups.length + 1}`);
+    // One undo step, not two: adding the group and filling it are one gesture to the user.
+    apply((current) => {
+      const next = addGroup(current, group);
+      return next === current ? current : setStepGroup(next, selection.id, group.id);
+    });
+  }, [graph, selection, apply]);
 
   const deleteSelection = useCallback(() => {
     if (!selection) return;
@@ -292,6 +309,16 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
           onSizeChange={setSize}
           onSelect={select}
           onNodeDrag={(id: string, position: StepPosition) => apply((current) => moveStep(current, id, position), { transient: true })}
+          onNodesDrag={(moves) =>
+            apply((current) => moves.reduce((g, move) => moveStep(g, move.id, move.position), current), {
+              transient: true
+            })
+          }
+          onRenameGroup={(id, name) => apply((current) => renameGroup(current, id, name))}
+          onToggleGroup={(id) =>
+            apply((current) => setGroupCollapsed(current, id, current.groups.find((g) => g.id === id)?.collapsed !== true))
+          }
+          onDeleteGroup={(id) => apply((current) => removeGroup(current, id))}
           onGestureEnd={commit}
           onConnect={(from: string, to: string, branchLabel?: BranchOutput) =>
             apply((current) => connect(current, from, to, branchLabel))
@@ -301,7 +328,11 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
           stepStatuses={stepStatuses}
         />
 
-        <StepPalette onAdd={addStepOfKind} />
+        <StepPalette
+          onAdd={addStepOfKind}
+          onAddGroup={groupSelectedStep}
+          canAddGroup={selection?.kind === 'step' && graph.groups.length < WORKFLOW_LIMITS.groups}
+        />
 
         {selection ? (
           <Inspector
@@ -309,6 +340,9 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
             graph={graph}
             projects={projects}
             warnings={warnings}
+            onStepGroupChange={(id: string, groupId: string | null) =>
+              apply((current) => setStepGroup(current, id, groupId))
+            }
             onRenameStep={(id: string, name: string) => apply((current) => renameStep(current, id, name))}
             onConfigChange={(id: string, patch: Record<string, unknown>) =>
               apply((current) => updateConfig(current, id, patch))

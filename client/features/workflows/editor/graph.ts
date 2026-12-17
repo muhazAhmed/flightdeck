@@ -19,6 +19,7 @@ import {
   type StepPosition,
   type Workflow,
   type WorkflowEdge,
+  type WorkflowGroup,
   type WorkflowStep,
   type WorkflowTrigger
 } from '@shared/workflows';
@@ -28,13 +29,15 @@ export interface Graph {
   trigger: WorkflowTrigger;
   steps: WorkflowStep[];
   edges: WorkflowEdge[];
+  groups: WorkflowGroup[];
 }
 
 export function graphOf(workflow: Workflow): Graph {
   return {
     trigger: workflow.trigger ?? { kind: 'manual', config: {}, position: DEFAULT_TRIGGER_POSITION },
     steps: workflow.steps,
-    edges: workflow.edges
+    edges: workflow.edges,
+    groups: workflow.groups ?? []
   };
 }
 
@@ -88,11 +91,11 @@ export function addStep(graph: Graph, step: WorkflowStep): Graph {
 
 /** Removing a step takes its edges with it: an edge to nothing is not a thing the runner could run. */
 export function removeStep(graph: Graph, id: string): Graph {
-  return {
+  return pruneEmptyGroups({
     ...graph,
     steps: graph.steps.filter((step) => step.id !== id),
     edges: graph.edges.filter((edge) => edge.from !== id && edge.to !== id)
-  };
+  });
 }
 
 export function moveStep(graph: Graph, id: string, position: StepPosition): Graph {
@@ -127,6 +130,143 @@ export function updateTrigger(graph: Graph, patch: Partial<WorkflowTrigger>): Gr
 
 export function stepById(graph: Graph, id: string): WorkflowStep | undefined {
   return graph.steps.find((step) => step.id === id);
+}
+
+// ─── Groups ─────────────────────────────────────────────────────────────────
+//
+// Everything below is layout. None of it touches `edges`, which is the whole safety argument for
+// groups: whatever is collapsed or expanded, the steps that are joined are the same steps, so a
+// graph cannot run differently for how it is drawn.
+
+export function createGroup(name: string): WorkflowGroup {
+  return { id: newId('group'), name: name.slice(0, WORKFLOW_LIMITS.stepName) };
+}
+
+export function addGroup(graph: Graph, group: WorkflowGroup): Graph {
+  if (graph.groups.length >= WORKFLOW_LIMITS.groups) return graph;
+  return { ...graph, groups: [...graph.groups, group] };
+}
+
+/**
+ * Deleting a group deletes the box, never the steps inside it.
+ *
+ * A container that takes its contents with it is a trap: the undo is there, but the moment of
+ * thinking you have lost five configured steps is not worth the convenience. They are simply no
+ * longer in a group.
+ */
+export function removeGroup(graph: Graph, id: string): Graph {
+  return {
+    ...graph,
+    groups: graph.groups.filter((group) => group.id !== id),
+    steps: graph.steps.map((step) => (step.groupId === id ? omitGroup(step) : step))
+  };
+}
+
+export function renameGroup(graph: Graph, id: string, name: string): Graph {
+  return {
+    ...graph,
+    groups: graph.groups.map((group) =>
+      group.id === id ? { ...group, name: name.slice(0, WORKFLOW_LIMITS.stepName) } : group
+    )
+  };
+}
+
+/**
+ * Expanding drops the key rather than storing `false`, so collapsing and expanding again leaves the
+ * file exactly as it was. Open is the absence of a decision, not a decision to be open.
+ */
+export function setGroupCollapsed(graph: Graph, id: string, collapsed: boolean): Graph {
+  return {
+    ...graph,
+    groups: graph.groups.map((group) => {
+      if (group.id !== id) return group;
+      if (collapsed) return { ...group, collapsed: true };
+      const { collapsed: _was, ...rest } = group;
+      return rest;
+    })
+  };
+}
+
+/** Put a step in a group, or with `null` take it out of whichever one it was in. */
+export function setStepGroup(graph: Graph, stepId: string, groupId: string | null): Graph {
+  return pruneEmptyGroups({
+    ...graph,
+    steps: graph.steps.map((step) => {
+      if (step.id !== stepId) return step;
+      return groupId === null ? omitGroup(step) : ({ ...step, groupId } as WorkflowStep);
+    })
+  });
+}
+
+/**
+ * Drop groups that have no members left.
+ *
+ * A group is wherever its members are, so one with none has nowhere to be: it cannot be drawn, and
+ * a box you cannot see is a box you cannot delete — it would sit in the file counting against the
+ * limit with no way to reach it. Taking the last step out of a group therefore removes the box,
+ * which is what the canvas already shows, and undo puts it back.
+ *
+ * Run only where a group can BECOME empty. `addGroup` deliberately does not prune, because a group
+ * is empty for the moment between being created and being given its first step.
+ */
+function pruneEmptyGroups(graph: Graph): Graph {
+  const used = new Set(graph.steps.map((step) => step.groupId).filter(Boolean));
+  if (graph.groups.every((group) => used.has(group.id))) return graph;
+  return { ...graph, groups: graph.groups.filter((group) => used.has(group.id)) };
+}
+
+/** Dropped rather than set to undefined, so a stored workflow has no empty keys in it. */
+function omitGroup(step: WorkflowStep): WorkflowStep {
+  const { groupId: _groupId, ...rest } = step;
+  return rest as WorkflowStep;
+}
+
+export function groupById(graph: Graph, id: string): WorkflowGroup | undefined {
+  return graph.groups.find((group) => group.id === id);
+}
+
+export function stepsInGroup(graph: Graph, id: string): WorkflowStep[] {
+  return graph.steps.filter((step) => step.groupId === id);
+}
+
+/** The group a step is drawn inside, but only while that group is collapsed. */
+function collapsedGroupOf(graph: Graph, stepId: string): WorkflowGroup | undefined {
+  const step = stepById(graph, stepId);
+  if (!step?.groupId) return undefined;
+  const group = groupById(graph, step.groupId);
+  return group?.collapsed ? group : undefined;
+}
+
+/** A step inside a collapsed group is not drawn; the group is drawn in its place. */
+export function stepHidden(graph: Graph, stepId: string): boolean {
+  return collapsedGroupOf(graph, stepId) !== undefined;
+}
+
+/**
+ * What an edge's end is actually drawn against.
+ *
+ * A step inside a collapsed group resolves to the group, so edges from the rest of the graph
+ * arrive at the one box the user can see rather than at a node that is not on screen. The edge
+ * itself is untouched — this only answers where to put the line.
+ */
+export type EdgeAnchor = { kind: 'step'; id: string } | { kind: 'group'; id: string };
+
+export function edgeAnchor(graph: Graph, stepId: string): EdgeAnchor {
+  const group = collapsedGroupOf(graph, stepId);
+  return group ? { kind: 'group', id: group.id } : { kind: 'step', id: stepId };
+}
+
+/**
+ * Whether an edge is drawn at all.
+ *
+ * An edge between two steps in the same collapsed group would be a line from a box to itself, so
+ * it is hidden while that group is shut. It still exists and still runs.
+ */
+export function edgeVisible(graph: Graph, edge: WorkflowEdge): boolean {
+  if (edge.from === TRIGGER_ID) return true;
+  const from = collapsedGroupOf(graph, edge.from);
+  const to = collapsedGroupOf(graph, edge.to);
+  return !(from !== undefined && from.id === to?.id);
 }
 
 /** A note is decoration: it has no ports, so nothing can be wired to or from it. */

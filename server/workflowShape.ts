@@ -23,6 +23,7 @@ import {
   type StepKind,
   type TriggerKind,
   type WorkflowEdge,
+  type WorkflowGroup,
   type WorkflowStep,
   type WorkflowTrigger
 } from '@shared/workflows';
@@ -93,6 +94,43 @@ export function triggerProblem(value: unknown): string | null {
     }
   }
   return positionProblem(value.position, 'The trigger');
+}
+
+/**
+ * Groups are layout, so this checks only that they are well formed and that every step points at
+ * one that exists. Nothing here can affect a run — the runner does not read groups at all.
+ */
+export function groupsProblem(value: unknown, steps: unknown): string | null {
+  if (value === undefined) return null;
+  if (!Array.isArray(value)) return 'groups must be a list.';
+  if (value.length > WORKFLOW_LIMITS.groups) {
+    return `A workflow can hold at most ${WORKFLOW_LIMITS.groups} groups.`;
+  }
+
+  const ids = new Set<string>();
+  for (const group of value as WorkflowGroup[]) {
+    if (!isObject(group)) return 'Each group must be an object.';
+    if (typeof group.id !== 'string' || !ID.test(group.id)) return 'A group has an id this server will not store.';
+    if (ids.has(group.id)) return `Two groups share the id "${group.id}".`;
+    ids.add(group.id);
+    if (typeof group.name !== 'string' || group.name.length > WORKFLOW_LIMITS.stepName) {
+      return `A group name can be at most ${WORKFLOW_LIMITS.stepName} characters.`;
+    }
+    if (group.collapsed !== undefined && typeof group.collapsed !== 'boolean') {
+      return `Group "${group.name}" has a collapsed that is not true or false.`;
+    }
+  }
+
+  // A step pointing at a group that is not there would draw outside every box and belong to none.
+  if (Array.isArray(steps)) {
+    for (const step of steps as WorkflowStep[]) {
+      if (step?.groupId === undefined) continue;
+      if (typeof step.groupId !== 'string' || !ids.has(step.groupId)) {
+        return `Step "${String(step.name)}" is in a group that does not exist.`;
+      }
+    }
+  }
+  return null;
 }
 
 export function stepsProblem(value: unknown): string | null {
@@ -190,8 +228,10 @@ export function graphProblem(
     trigger?: WorkflowTrigger | unknown;
     steps?: WorkflowStep[] | unknown;
     edges?: WorkflowEdge[] | unknown;
+    groups?: WorkflowGroup[] | unknown;
   },
-  storedSteps: WorkflowStep[] = []
+  storedSteps: WorkflowStep[] = [],
+  storedGroups: WorkflowGroup[] = []
 ): string | null {
   if (patch.trigger !== undefined) {
     const problem = triggerProblem(patch.trigger);
@@ -205,6 +245,12 @@ export function graphProblem(
     // Checked against the steps in the same request when they are there, so the two cannot be
     // saved out of step with each other.
     const problem = edgesProblem(patch.edges, patch.steps ?? storedSteps);
+    if (problem) return problem;
+  }
+  // Run when EITHER side is in the request, not only when `groups` is: steps carry the `groupId`,
+  // so saving steps alone could otherwise leave one pointing at a group that was never stored.
+  if (patch.groups !== undefined || patch.steps !== undefined) {
+    const problem = groupsProblem(patch.groups ?? storedGroups, patch.steps ?? storedSteps);
     if (problem) return problem;
   }
   return null;

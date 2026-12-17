@@ -39,7 +39,7 @@ export async function workflowRoutes(app: FastifyInstance): Promise<void> {
     const stored = workflows.read(req.params.id);
     if (!stored) return notFound(reply, 'No such workflow.');
 
-    const { name, description, trigger, steps, edges, allowPush } = req.body ?? {};
+    const { name, description, trigger, steps, edges, groups, allowPush } = req.body ?? {};
     if (name !== undefined && (!name.trim() || name.length > WORKFLOW_LIMITS.name)) {
       return badRequest(reply, `A name must be 1 to ${WORKFLOW_LIMITS.name} characters.`);
     }
@@ -47,7 +47,7 @@ export async function workflowRoutes(app: FastifyInstance): Promise<void> {
       return badRequest(reply, `A description can be at most ${WORKFLOW_LIMITS.description} characters.`);
     }
 
-    const problem = graphProblem({ trigger, steps, edges }, stored.steps);
+    const problem = graphProblem({ trigger, steps, edges, groups }, stored.steps, stored.groups ?? []);
     if (problem) return badRequest(reply, problem, 'BAD_GRAPH');
 
     const patch: Partial<Workflow> = {};
@@ -56,6 +56,7 @@ export async function workflowRoutes(app: FastifyInstance): Promise<void> {
     if (trigger !== undefined) patch.trigger = trigger;
     if (steps !== undefined) patch.steps = steps;
     if (edges !== undefined) patch.edges = edges;
+    if (groups !== undefined) patch.groups = groups;
     // Booleaned rather than passed through: this one decides whether a run may write to a
     // repository, and "truthy" is not a good enough reason to let it.
     if (allowPush !== undefined) {
