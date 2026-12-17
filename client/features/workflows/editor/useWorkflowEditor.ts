@@ -27,6 +27,8 @@ export interface WorkflowEditor {
   apply: (change: (graph: Graph) => Graph, options?: { transient?: boolean }) => void;
   /** End a transient gesture: one history entry for the whole drag, then a save. */
   commit: () => void;
+  /** Write now rather than on the debounce; resolves false if the write failed. */
+  flush: () => Promise<boolean>;
   rename: (name: string) => void;
   undo: () => void;
   redo: () => void;
@@ -133,33 +135,46 @@ export function useWorkflowEditor(workflowId: string): WorkflowEditor {
     });
   }, []);
 
+  /** The newest graph, for a write that is not driven by a render — see `flush`. */
+  const latestGraph = useRef<Graph | null>(null);
+  latestGraph.current = graph;
+
+  /**
+   * Write now, and say whether the file on disk matches what is on screen.
+   *
+   * The run endpoint reads the stored file, so running within the debounce window would otherwise
+   * run the graph as it was a moment ago — the one case where "it saves itself" is not enough.
+   */
+  const flush = useCallback(async (): Promise<boolean> => {
+    const snapshot = pending.current ?? latestGraph.current;
+    if (!snapshot) return true;
+    if (saved.current && JSON.stringify(saved.current) === JSON.stringify(snapshot)) {
+      setSaveState('clean');
+      return true;
+    }
+    setSaveState('saving');
+    try {
+      const updated = await workflowsApi.saveGraph(workflowId, snapshot);
+      saved.current = snapshot;
+      setWorkflow(updated);
+      // A change made while the write was in flight leaves it pending, so nothing is lost.
+      setSaveState((state) => (state === 'saving' ? 'clean' : state));
+      return true;
+    } catch (err: unknown) {
+      setSaveState('error');
+      toast.error(messageOf(err), { description: detailOf(err) });
+      return false;
+    }
+  }, [workflowId]);
+
   // One debounced write, restarted by every change. The graph is small (a few KB), so the whole
   // thing goes each time rather than a diff — a patch protocol would be more code to get wrong than
   // the bytes are worth on localhost.
   useEffect(() => {
     if (saveState !== 'pending' || !graph) return;
-    const timer = setTimeout(() => {
-      const snapshot = pending.current ?? graph;
-      if (saved.current && JSON.stringify(saved.current) === JSON.stringify(snapshot)) {
-        setSaveState('clean');
-        return;
-      }
-      setSaveState('saving');
-      void workflowsApi
-        .saveGraph(workflowId, snapshot)
-        .then((updated) => {
-          saved.current = snapshot;
-          setWorkflow(updated);
-          // A change made while the write was in flight leaves it pending, so nothing is lost.
-          setSaveState((state) => (state === 'saving' ? 'clean' : state));
-        })
-        .catch((err: unknown) => {
-          setSaveState('error');
-          toast.error(messageOf(err), { description: detailOf(err) });
-        });
-    }, SAVE_DEBOUNCE_MS);
+    const timer = setTimeout(() => void flush(), SAVE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [saveState, graph, workflowId]);
+  }, [saveState, graph, flush]);
 
   const rename = useCallback(
     (name: string) => {
@@ -183,6 +198,7 @@ export function useWorkflowEditor(workflowId: string): WorkflowEditor {
     select: setSelection,
     apply,
     commit,
+    flush,
     rename,
     undo,
     redo,

@@ -303,7 +303,9 @@ function BranchForm({
       </p>
       <Note>
         Values are templates like <code className="font-mono">{'{{ steps.<name>.output }}'}</code>, filled in when the workflow runs.
-        Nothing runs yet, so {name ? `"${name}"` : 'this condition'} is recorded, not evaluated.
+        A name matches however you wrote it — <code className="font-mono">{'{{ steps.Review diff.output }}'}</code> and{' '}
+        <code className="font-mono">{'{{ steps.reviewdiff.output }}'}</code> find the same step. Unknown names fill in
+        empty, and the run log shows what {name ? `"${name}"` : 'this condition'} actually compared.
       </Note>
     </>
   );
@@ -315,6 +317,13 @@ function TriggerForm({ trigger, onChange }: { trigger: WorkflowTrigger; onChange
 
   return (
     <>
+      <TextField
+        label="Name"
+        value={trigger.name ?? ''}
+        maxLength={WORKFLOW_LIMITS.stepName}
+        placeholder={TRIGGER_LABELS[trigger.kind]}
+        onChange={(v) => onChange({ name: v })}
+      />
       <SelectField
         label="Starts when"
         value={trigger.kind}
@@ -336,7 +345,8 @@ function TriggerForm({ trigger, onChange }: { trigger: WorkflowTrigger; onChange
       ) : null}
       {trigger.kind === 'manual' ? null : (
         <Note>
-          Recorded, not active: webhooks are not served and schedules are not run yet, because the runner does not exist. This will not fire.
+          Recorded, not active: webhooks are not served and schedules are not watched, so nothing here fires on its
+          own. Run it with the Run button.
         </Note>
       )}
       <Note>The trigger is where every workflow starts, so it cannot be deleted.</Note>

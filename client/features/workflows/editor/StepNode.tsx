@@ -1,5 +1,6 @@
 import type { PointerEvent } from 'react';
-import { GitBranch, Globe, Split, Sparkles, StickyNote, type LucideIcon } from 'lucide-react';
+import { Check, GitBranch, Globe, Loader2, Minus, Split, Sparkles, StickyNote, X, type LucideIcon } from 'lucide-react';
+import type { RunStepStatus } from '@shared/runs';
 import { BRANCH_OUTPUTS, type BranchOutput, type StepKind, type WorkflowStep } from '@shared/workflows';
 import { NODE_WIDTH, nodeHeight } from './geometry';
 
@@ -19,6 +20,8 @@ interface StepNodeProps {
   selected: boolean;
   /** The warning sentence, if any; shown as a quiet dot, never as a blocker. */
   warning?: string;
+  /** How this step fared in the run being watched. Absent when nothing has run. */
+  runStatus?: RunStepStatus;
   target: ConnectTarget;
   onBodyPointerDown: (event: PointerEvent<HTMLElement>) => void;
   onPortPointerDown: (event: PointerEvent<HTMLElement>, output?: BranchOutput) => void;
@@ -56,7 +59,15 @@ function summarise(step: WorkflowStep): string {
   }
 }
 
-export function StepNode({ step, selected, warning, target, onBodyPointerDown, onPortPointerDown }: StepNodeProps) {
+export function StepNode({
+  step,
+  selected,
+  warning,
+  runStatus,
+  target,
+  onBodyPointerDown,
+  onPortPointerDown
+}: StepNodeProps) {
   const Icon = ICONS[step.kind];
   const height = nodeHeight(step.kind);
   const isNote = step.kind === 'note';
@@ -92,12 +103,14 @@ export function StepNode({ step, selected, warning, target, onBodyPointerDown, o
         <div className="truncate text-xs leading-4 text-text-muted">{summarise(step)}</div>
       </div>
 
-      {warning && (
-        <span
-          title={warning}
-          aria-label={warning}
-          className="absolute right-2 top-2 h-2 w-2 rounded-full bg-warn"
-        />
+      {/* A run's result sits where the warning dot does and replaces it: while you are watching a
+          run, how the step actually went matters more than what it was missing before it. */}
+      {runStatus ? (
+        <RunMark status={runStatus} />
+      ) : (
+        warning && (
+          <span title={warning} aria-label={warning} className="absolute right-2 top-2 h-2 w-2 rounded-full bg-warn" />
+        )
       )}
 
       {!isNote && (
@@ -139,6 +152,27 @@ export function StepNode({ step, selected, warning, target, onBodyPointerDown, o
             />
           )}
     </div>
+  );
+}
+
+/**
+ * How a step fared, on the node itself.
+ *
+ * Colour only where colour means something: succeeded and failed. Running and skipped are an icon
+ * and nothing more, so the two that matter stay the only two that catch the eye.
+ */
+function RunMark({ status }: { status: RunStepStatus }) {
+  const marks: Record<RunStepStatus, { Icon: LucideIcon; tone: string; label: string; spin?: boolean }> = {
+    running: { Icon: Loader2, tone: 'text-text-secondary', label: 'Running', spin: true },
+    succeeded: { Icon: Check, tone: 'text-success', label: 'Succeeded' },
+    failed: { Icon: X, tone: 'text-danger', label: 'Failed' },
+    skipped: { Icon: Minus, tone: 'text-text-muted', label: 'Skipped' }
+  };
+  const { Icon, tone, label, spin } = marks[status];
+  return (
+    <span title={label} aria-label={label} className={`absolute right-2 top-2 ${tone}`}>
+      <Icon className={`h-3.5 w-3.5 ${spin ? 'animate-spin' : ''}`} strokeWidth={2.5} />
+    </span>
   );
 }
 

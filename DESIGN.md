@@ -214,6 +214,19 @@ One sidebar, one page, nothing floating. `AppShell` renders the sidebar and whic
   weight (`true` is medium weight and secondary ink, `false` regular weight and muted ink). Green and red are semantic only (succeeded and failed), and a branch is a condition, not an outcome:
   a false branch is not a failure.
 
+### Run panel and node status
+
+A run adds no token.
+
+- **Panel.** 340px wide beside the canvas, `--surface-1` with a `--border-subtle` left edge. One row per step in the
+  order it ran: a status mark, the step name, its elapsed time, and the output in a mono block on `--surface-2` that scrolls
+  inside the row. A failed step shows the real error detail, verbatim, with a copy button (CLAUDE.md rule 4).
+- **Node marks.** A small mark at a node's corner: a check (succeeded), a cross (failed), a spinner (running)
+  and a dash (skipped). The spinner is a rotation only.
+- **Colour only for the outcome.** Check is `--success` and cross is `--danger`; those are the only coloured
+  marks, and they carry a shape as well, so nothing relies on hue. Running uses `--text-secondary` and skipped `--text-muted`.
+  A `stopped` run is not a failure and uses neither. Green and red remain semantic.
+
 ## Shared UI primitives
 
 `client/shared/ui/`, six files, ours (no component library):

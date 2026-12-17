@@ -20,8 +20,25 @@ DECISIONS.md, "The rebuild".
 | The workflow shape | **done** | `shared/workflows.ts`: trigger (`manual`, `webhook`, `schedule`), steps (`agent`, `http`, `git`, `branch`, `note`) with positions and a free-form `config`, and edges. It is a declaration of the shape, not an implementation of any kind. |
 | Node editor (canvas) | **done** | Opening a workflow shows a hand-built canvas (`client/features/workflows/editor/`, no graph library). Pan, ctrl+wheel zoom (0.4 to 2), zoom controls and fit-to-screen, 8px grid snapping, drag nodes. Add steps from a palette: `agent` (Claude), `http`, `git`, `branch` (if/else, outputs `true` and `false`) and `note` (no ports). One trigger node per workflow, kind `manual` by default, which cannot be deleted. Connect by dragging from a node's output port onto another node; a refused connection shows a card saying why. Click a node to edit it in an inspector panel; Delete/Backspace removes the selection, Escape deselects. Undo and redo (Ctrl/Cmd+Z, Shift+Z or Ctrl+Y), 50 deep. Edits autosave 700ms after the last change via `PATCH /api/workflows/:id`. Limits live in `WORKFLOW_LIMITS` (100 steps, 300 edges). |
 | Graph validation | **done** | `server/workflowShape.ts` checks trigger, steps and edges before anything is written; a malformed graph is refused with `BAD_GRAPH`. The client enforces the same connection rules (`editor/graph.ts`) and shows warnings on incomplete nodes. |
-| Webhook and schedule triggers | **partial** | The inspector can set a trigger to `webhook` (path, secret) or `schedule` (cron text) and saves it. The inspector says so plainly: it is recorded, not active. Nothing serves a webhook or runs a schedule. |
-| **Runner** | **not built** | Nothing executes a workflow. The editor draws and saves a graph; it has no Run button, no triggers fire, no run history exists, a `webhook` or `schedule` trigger does nothing. A step that looks configured is still only configuration. |
+| Webhook and schedule triggers | **partial** | The inspector can set a trigger to `webhook` (path, secret) or `schedule` (cron text) and saves it. The inspector says so plainly: it is recorded, not active. Nothing serves a webhook or watches a clock; only the Run button starts a run. |
+| Name the trigger | **done** | The trigger can be given a name (at most 60 characters, `WORKFLOW_LIMITS.stepName`), shown on the trigger node with its kind above it. Unnamed, the node shows the kind label as before. |
+
+## Runner
+
+| Feature | Status | Notes |
+|---|---|---|
+| Run a workflow | **done** | A Run button in the editor header starts one run from the trigger. Steps execute one at a time, depth first, in this process. A workflow that is already running answers `BUSY`; there is one run per workflow at a time. |
+| Step kinds | **done** | `agent` hands its prompt to exactly one `claude` session and waits for it. `http` makes the request (30 second timeout; a non-2xx status is a failure; the body is kept as output). `git` runs `status`, `diff` or `stage-all` in the project's folder, resolved server-side from a project id; it never commits, pushes or switches branches. `branch` follows only the side it chose. `note` is skipped. |
+| Templates | **done** | Step text can use `{{ steps.<name>.output }}` (or `.status`) from an earlier step. The name is matched ignoring case and spaces, dashes and underscores. A name that matches nothing fills in as empty text. |
+| Run panel | **done** | A 340px panel beside the canvas: per-step status, elapsed time, output (agent text streams in) and, for a failure, the real error detail with a copy button. Nodes on the canvas carry a status mark. |
+| Stop | **done** | Stops the run and kills the step in flight. The run is `stopped`; the interrupted step is recorded `skipped`, not failed. |
+| Failure ends the run | **done** | A failed step marks the run `failed` and nothing after it runs. There is no retry and no "continue on error". |
+| Run history | **done** | Each run is a file under `~/.flightdeck/runs/<workflowId>/`, the last 20 per workflow kept. The panel opens on the run in flight, else the most recent one; there is no list of older runs in the UI yet, only the files and `GET /api/workflows/:id/runs`. |
+| Survives a closed tab | **done** | Watching a run is a subscription. Closing the tab does not stop it; reopening the editor reattaches. Shutting the server down stops every run. |
+| Limits | **done** | 20000 characters of output kept per step, 200 steps per run (this is also what ends a cycle), 20 runs kept per workflow (`RUN_LIMITS`). |
+| Webhook and schedule triggers fire | **not built** | Recorded, never fired. |
+| Parallel steps | **not built** | One step at a time. A node with two outgoing edges runs them one after the other. |
+| Resume after a server restart | **not built** | A run is written to disk when it ends, so one in flight when the server dies leaves no file at all — it is gone, not half-recorded. The agent it was waiting on is killed with the server. |
 
 ## Projects
 
@@ -102,8 +119,9 @@ Recorded so we don't drift back into it:
 - **No agent routing of our own.** Flight Deck runs no orchestrator process and passes no messages between
   agents. One `claude` session per task.
 - **No worktrees or per-agent branches.** The working tree is the sandbox.
-- **No scheduled or remote runs.** Nothing starts unless you press something. (A `schedule` trigger kind is
-  declared in the workflow type; it is not wired to anything and adding it would need a decision first.)
+- **No scheduled or remote runs.** Nothing starts unless you press Run. (`webhook` and `schedule` trigger kinds
+  are declared in the workflow type and stored; they are not wired to anything and adding that would need a
+  decision first.)
 - **No database behind workflows.**
 - **No remote access, tunnel, or phone control.** `localhost` only.
 - **No auth, no multi-user, no deploy.** One machine, one person.

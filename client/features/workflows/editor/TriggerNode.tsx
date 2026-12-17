@@ -38,9 +38,14 @@ export function TriggerNode({ trigger, selected, onBodyPointerDown, onPortPointe
       <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-control bg-accent text-accent-fg">
         <Play className="h-3.5 w-3.5" aria-hidden />
       </div>
+      {/* A named trigger says what it is above how it starts; an unnamed one keeps the old reading. */}
       <div className="min-w-0">
-        <div className="text-[11px] leading-4 text-text-muted">Trigger</div>
-        <div className="truncate text-sm font-medium leading-5 text-text-primary">{TRIGGER_LABELS[trigger.kind]}</div>
+        <div className="text-[11px] leading-4 text-text-muted">
+          {trigger.name?.trim() ? TRIGGER_LABELS[trigger.kind] : 'Trigger'}
+        </div>
+        <div className="truncate text-sm font-medium leading-5 text-text-primary">
+          {trigger.name?.trim() || TRIGGER_LABELS[trigger.kind]}
+        </div>
       </div>
       {/* 16px hit area around a 10px dot: the port has to be easy to grab and quiet to look at. */}
       <div

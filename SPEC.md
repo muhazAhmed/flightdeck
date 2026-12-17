@@ -7,9 +7,10 @@ Not deployed. Not multi-user. No auth. Runs on `localhost` on one machine.
 
 **Status, plainly:** the app shell, project import, a Claude chat, a universal terminal and settings are
 built. A workflow is a graph stored as a JSON file, and the Workflows page can list, create and delete
-them, and opening one shows a node editor (a canvas) that edits and autosaves the graph. **The runner is not
-built:** nothing executes a workflow. Everything below about what a workflow will *do* is intent recorded in
-`shared/workflows.ts`, not behaviour.
+them, and opening one shows a node editor (a canvas) that edits and autosaves the graph. **The runner is
+built:** a Run button executes a workflow, one step at a time, and the run is kept as a file. Only that button
+starts anything: webhook and schedule triggers are recorded but never fire, steps do not run in parallel, and a
+run does not survive a server restart.
 
 ---
 
@@ -199,15 +200,53 @@ The trigger (`manual` | `webhook` | `schedule`) is stored beside `steps` and not
 exactly one and it cannot be deleted, but it has a position like any node. Step kinds are `agent` | `http` |
 `git` | `branch` | `note`, each with a position and a `config` for its kind. An edge's `from` is a step id or
 `trigger`; `branchLabel` (`true` | `false`) appears only on edges leaving a `branch`. The server validates the
-graph on every `PATCH` (`server/workflowShape.ts`, error `BAD_GRAPH`). These shapes are what the editor writes;
-none of them runs yet. A new workflow starts with the manual trigger and no steps. See API.md for the routes.
+graph on every `PATCH` (`server/workflowShape.ts`, error `BAD_GRAPH`). These shapes are what the editor writes
+and the runner reads. A trigger may carry an optional `name`. A new workflow starts with the manual trigger and no steps. See API.md for the routes.
+
+### Runs
+
+`~/.flightdeck/runs/<workflowId>/<runId>.json` — one file per run, written the same atomic way, the last 20 per
+workflow kept and older ones deleted when a run finishes. Shape in `shared/runs.ts` (`RUN_VERSION = 1`):
+
+```json
+{
+  "id": "<uuid>", "workflowId": "<uuid>", "workflowName": "...", "version": 1,
+  "status": "succeeded", "startedAt": "...", "endedAt": "...",
+  "steps": [
+    { "stepId": "...", "name": "...", "kind": "agent", "status": "succeeded",
+      "startedAt": "...", "endedAt": "...", "output": "...", "branchTaken": "true" }
+  ]
+}
+```
+
+A step's name and the workflow's name are copied in when the run starts, so a finished run still reads
+sensibly after either is edited or deleted. Output is truncated to 20000 characters a step.
+
+Two server modules do the work. `server/runLogic.ts` is pure: `fillTemplate` (`{{ steps.<name>.output }}` and
+`.status`; names are matched with case and spaces, dashes and underscores ignored; an unknown name fills in as
+empty text), `evaluateBranch` and `compare`, `nextStepIds` and `startStepIds` (which edges to follow), and
+`resolvePath` / `normaliseKey`. `server/workflowRun.ts` is the executor and the in-memory registry of live
+runs. It walks the graph from the trigger depth first, one step at a time, and follows only the side of a branch
+that was chosen. A `note` is `skipped`. A failed step ends the run as `failed`. A person can stop a run
+(`stopped`); the step killed by that is recorded `skipped`, not `failed`. A graph may contain a cycle, and the
+200-step cap is what stops it.
+
+- `agent` hands the prompt to one `claude` session through `server/agent.ts` and waits. It is not a
+  scheduler or an orchestrator.
+- `http` uses `fetch` with a 30 second timeout; a non-2xx response is a failure and the body is the output.
+- `git` runs `status`, `diff` or `stage-all` through `server/git-exec.ts`, in a folder resolved from a project
+  id on the server. It never commits, pushes or switches branches (CLAUDE.md rule 6).
+- `branch` compares two values and picks `true` or `false`.
+
+The run stream is a subscription: a closed tab does not abort the run, unlike the chat stream. Server shutdown
+stops every run. Routes are in `server/routes/runs.ts`; see API.md.
 
 ---
 
 ## API surface
 
-Eight route groups, registered in `server/index.ts` and nothing else: **projects** (with `/api/fs/browse`),
-**workflows**, **chats**, **settings**, **tools**, **update**, **terminal**, **user**. Contracts are in
+Nine route groups, registered in `server/index.ts` and nothing else: **projects** (with `/api/fs/browse`),
+**workflows**, **runs**, **chats**, **settings**, **tools**, **update**, **terminal**, **user**. Contracts are in
 [API.md](./API.md).
 
 ---
@@ -222,9 +261,12 @@ Eight route groups, registered in `server/index.ts` and nothing else: **projects
 - **Windows spawning.** argv arrays only; `node-pty` needs a native build; shell detection is per machine.
 - **The CLI's surface drifts.** Re-capture `docs/stream-sample.jsonl` when the CLI version changes.
 - **Workflow shape churn.** `WORKFLOW_VERSION` exists so a reader can tell a file written before the shape
-  changed. Nothing migrates yet, because only the list page and the editor read these files.
+  changed. Nothing migrates yet, because only the list page, the editor and the runner read these files. A run
+  stores `RUN_VERSION` for the same reason.
+- **A run with nobody watching.** It carries on when the tab closes (that is the point), so a long agent step
+  keeps spending after you leave. Stop it from the run panel; shutdown stops every run.
 
 ## Not built (and not promised)
 
-- The workflow runner (executing steps, triggers, run history).
+- Triggers that fire (webhook, schedule), parallel steps, retries, and resuming a run after a server restart.
 - Anything that makes a workflow's outputs reach GitHub or a ticket tracker (see the open question above).

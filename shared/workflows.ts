@@ -71,6 +71,11 @@ export interface WorkflowTrigger {
   kind: TriggerKind;
   config: TriggerConfig;
   position: StepPosition;
+  /**
+   * What the user called this start, like any other node. Optional: an unnamed trigger falls back
+   * to its kind ("Manual", "Webhook"), so older files and new workflows read fine without one.
+   */
+  name?: string;
 }
 
 /** The id edges use for the trigger. No step may claim it. */

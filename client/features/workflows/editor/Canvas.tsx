@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { Maximize, Minus, Plus } from 'lucide-react';
+import type { RunStepStatus } from '@shared/runs';
 import { TRIGGER_ID, type BranchOutput, type StepPosition } from '@shared/workflows';
 import { EdgeLayer, type GhostEdge } from './EdgeLayer';
 import {
@@ -39,6 +40,8 @@ export interface CanvasProps {
   onDisconnect: (edgeId: string) => void;
   /** Ask whether a connection is allowed; returns a sentence explaining a refusal, or null. */
   connectionProblem: (from: string, to: string, branchLabel?: BranchOutput) => string | null;
+  /** How each node fared in the run being watched, if any. Empty when nothing has run. */
+  stepStatuses?: Record<string, RunStepStatus>;
 }
 
 /** Pointer travel below this is a click, not a drag — a shaky hand must not move a node or deselect it. */
@@ -307,6 +310,7 @@ export function Canvas(props: CanvasProps) {
             step={step}
             selected={selection?.kind === 'step' && selection.id === step.id}
             warning={warningFor.get(step.id)}
+            runStatus={props.stepStatuses?.[step.id]}
             target={connection?.target === step.id ? (connection.problem ? 'refused' : 'ok') : null}
             onBodyPointerDown={(event) => startNodeDrag(event, step.id, step.position)}
             onPortPointerDown={(event, output) =>

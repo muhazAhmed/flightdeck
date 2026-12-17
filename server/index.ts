@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import websocket from '@fastify/websocket';
 import * as agent from './agent.js';
+import * as runner from './workflowRun.js';
 import * as pty from './pty.js';
 import { chatRoutes } from './routes/chats.js';
 import { projectRoutes } from './routes/projects.js';
@@ -10,6 +11,7 @@ import { updateRoutes } from './routes/update.js';
 import { terminalRoutes } from './routes/terminal.js';
 import { toolRoutes } from './routes/tools.js';
 import { workflowRoutes } from './routes/workflows.js';
+import { runRoutes } from './routes/runs.js';
 import { userRoutes } from './routes/user.js';
 
 const PORT = Number(process.env.PORT ?? 5174);
@@ -26,6 +28,7 @@ await app.register(websocket);
 
 await app.register(projectRoutes);
 await app.register(workflowRoutes);
+await app.register(runRoutes);
 await app.register(chatRoutes);
 await app.register(userRoutes);
 await app.register(toolRoutes);
@@ -54,6 +57,8 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     void (async () => {
       // A shell outliving the app would keep running against a repo with nobody attached.
       pty.disposeAll();
+      // A run holds an agent, so it has to be told first.
+      await runner.shutdownRuns();
       await agent.shutdown();
       await app.close();
       process.exit(0);

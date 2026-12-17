@@ -55,6 +55,11 @@ export function triggerProblem(value: unknown): string | null {
   if (!TRIGGER_KINDS.includes(value.kind as TriggerKind)) return `Unknown trigger: ${String(value.kind)}.`;
   if (!isObject(value.config)) return 'The trigger needs a config object.';
   if (JSON.stringify(value.config).length > CONFIG_BYTES) return 'The trigger config is too large.';
+  if (value.name !== undefined) {
+    if (typeof value.name !== 'string' || value.name.length > WORKFLOW_LIMITS.stepName) {
+      return `A trigger name can be at most ${WORKFLOW_LIMITS.stepName} characters.`;
+    }
+  }
   return positionProblem(value.position, 'The trigger');
 }
 

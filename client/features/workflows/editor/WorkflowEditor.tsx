@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Redo2, Undo2 } from 'lucide-react';
+import { ArrowLeft, ListChecks, Play, Redo2, Undo2 } from 'lucide-react';
+import type { RunStepStatus } from '@shared/runs';
 import type { BranchOutput, StepKind, StepPosition, WorkflowTrigger } from '@shared/workflows';
 import { useProjects } from '@/features/projects/useProjects';
 import { Button } from '@/shared/ui/Button';
 import { IconButton } from '@/shared/ui/IconButton';
 import { Canvas } from './Canvas';
 import { Inspector } from './Inspector';
+import { RunPanel } from './RunPanel';
 import { StepPalette } from './StepPalette';
+import { useWorkflowRun } from './useWorkflowRun';
 import {
   NODE_WIDTH,
   TRIGGER_SIZE,
@@ -63,8 +66,26 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
 
   const [viewport, setViewport] = useState<Viewport>(DEFAULT_VIEWPORT);
   const [size, setSize] = useState({ width: 1200, height: 800 });
+  const run = useWorkflowRun(workflowId);
+  const [showRun, setShowRun] = useState(false);
 
   const warnings = useMemo(() => (graph ? graphWarnings(graph) : []), [graph]);
+
+  /**
+   * How each node did, for the canvas to draw on itself.
+   *
+   * Last pass wins: a step a loop reached twice should show how it ended, not how it started.
+   */
+  const stepStatuses = useMemo(() => {
+    const statuses: Record<string, RunStepStatus> = {};
+    for (const step of run.run?.steps ?? []) statuses[step.stepId] = step.status;
+    return statuses;
+  }, [run.run]);
+
+  // Watching a run means watching the canvas, so the panel opens itself when one is already going.
+  useEffect(() => {
+    if (run.running) setShowRun(true);
+  }, [run.running]);
 
   /**
    * Where a new step lands: a fresh column to the right of whatever is furthest right, so a graph
@@ -194,6 +215,28 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
         />
         <SaveBadge state={editor.saveState} />
         <div className="flex-1" />
+        {/* Running is the one thing here that touches a repository, so it is the one primary button. */}
+        <Button
+          variant="primary"
+          disabled={run.running || run.starting}
+          onClick={() => {
+            setShowRun(true);
+            // The server runs what is on disk, so the pending autosave has to land first.
+            void editor.flush().then((saved) => {
+              if (saved) void run.start();
+            });
+          }}
+        >
+          <Play className="size-4" strokeWidth={2} />
+          {run.running ? 'Running…' : 'Run'}
+        </Button>
+        {run.run && !showRun ? (
+          <IconButton
+            label="Show the last run"
+            icon={<ListChecks className="size-4" strokeWidth={1.75} />}
+            onClick={() => setShowRun(true)}
+          />
+        ) : null}
         <IconButton
           label="Undo"
           icon={<Undo2 className="size-4" strokeWidth={1.75} />}
@@ -224,6 +267,7 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
           }
           onDisconnect={(edgeId: string) => apply((current) => disconnect(current, edgeId))}
           connectionProblem={(from, to, branchLabel) => connectionProblem(graph, from, to, branchLabel)}
+          stepStatuses={stepStatuses}
         />
 
         <StepPalette onAdd={addStepOfKind} />
@@ -241,6 +285,17 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
             onTriggerChange={(patch: Partial<WorkflowTrigger>) => apply((current) => updateTrigger(current, patch))}
             onDelete={deleteSelection}
             onClose={() => select(null)}
+          />
+        ) : null}
+
+        {showRun ? (
+          <RunPanel
+            run={run.run}
+            error={run.error}
+            starting={run.starting}
+            onStop={() => void run.stop()}
+            onClose={() => setShowRun(false)}
+            onSelectStep={(stepId) => select({ kind: 'step', id: stepId })}
           />
         ) : null}
       </div>

@@ -935,8 +935,9 @@ task and does not build its own orchestrator, message bus, worktrees or per-agen
 Lead-Engineer Workflow page was an experiment in delegation inside one session. It was removed with the rest;
 that decision is only kept as this constraint.)
 
-**What is not built.** The workflow node editor and the runner. Today the Workflows page lists, creates and
-deletes workflows; nothing edits a graph and nothing executes one. `shared/workflows.ts` declares the shape
+**What was not built at the time.** The workflow node editor and the runner (the editor and the runner have since
+been built; see the entries below). Then, the Workflows page listed, created and deleted workflows; nothing edited
+a graph and nothing executed one. `shared/workflows.ts` declares the shape
 (triggers `manual`/`webhook`/`schedule`, step kinds `agent`/`http`/`git`/`branch`/`note`) so the editor and runner
 have a stable thing to be built on. A declared kind is not an implemented one.
 
@@ -1003,4 +1004,50 @@ are about a dozen small files in `client/features/workflows/editor/`. No React F
 
 **Cost accepted.** No minimap, no multi-select, no box-select, no edge rerouting, no auto-layout, and keyboard
 and touch handling are only what was written. If those become needed, that is the moment to reconsider, with
-this entry as the baseline. The runner is still not built; this decision is about drawing and editing only.
+this entry as the baseline. This decision is about drawing and editing only; the runner is the next entry.
+
+---
+
+### 2026-12-17 · The workflow runner: sequential, in-process, one agent session per agent step
+
+**Decision.** A workflow runs in the server process, one step at a time, walking the graph depth first from the
+trigger (`server/workflowRun.ts`, with the pure parts in `server/runLogic.ts`). Each run is a file under
+`~/.flightdeck/runs/<workflowId>/<runId>.json`, the last 20 per workflow kept.
+
+**Why sequential and in-process.** There is no queue, scheduler or second process because there is nothing to
+schedule: one person pressing Run on one machine. Sequential execution makes `{{ steps.<name>.output }}` mean
+something (the earlier step has finished) and makes the run panel a list in order. A branch follows only the side it chose.
+
+**One agent session per agent step, and nothing else.** An `agent` step hands its prompt to one `claude` session
+through `server/agent.ts` and waits. That is the standing rule (CLAUDE.md, "Do not build agent routing") applied
+to the runner: the runner does not decide which agent runs, pass messages between agents, or run agents side by
+side. A workflow is a script that calls one session at a time; it is not an orchestrator, and the step order
+is the whole of its logic.
+
+**A run outlives its HTTP stream.** The stream is a subscription: closing the tab detaches a listener and the run
+carries on, and reopening attaches to the live run (`snapshot` first). The chat stream does the opposite and
+kills its agent, which is right there (a chat is a conversation with someone watching). A workflow is something
+you start and walk away from. The cost is that an unwatched run keeps spending until it finishes or is stopped;
+Stop is explicit, and server shutdown stops every run so nothing is orphaned.
+
+**A failed step ends the run.** The run is `failed` and nothing after runs. No retry and no continue-on-error:
+either would need a policy per step, and a half-finished workflow that carried on past an error is harder to
+reason about than one that stopped. Stop is a separate status (`stopped`) because it is not a problem, and the
+step killed by a stop is `skipped`, not `failed`, for the same reason.
+
+**A step cap instead of cycle detection.** The editor allows a cycle (a graph is just nodes and edges, and
+refusing one would need rules the user cannot see). Detecting one statically cannot tell a loop that ends from
+one that does not, so the run counts steps and stops at 200 (`RUN_LIMITS.steps`) with a message that says so.
+It is a number the user can be told, where an undetected cycle is a hang.
+
+**Triggers.** Only the Run button starts a run. `webhook` and `schedule` triggers are still recorded and never
+fire: nothing serves a webhook and nothing watches a clock, and adding either would need its own decision.
+
+**The git step is read and stage only.** `status`, `diff` and `stage-all`, through `server/git-exec.ts`, with the
+folder resolved server-side from a project id (CLAUDE.md rule 5). It does not commit, push or switch branches.
+**CLAUDE.md rule 6 is unchanged by this decision**, and "Workflow outputs vs. the no-push rule" above stays
+open: nothing here is a step toward a push.
+
+**Cost accepted.** No parallel steps, no retries, no resume after a server restart (a run in flight when the
+server dies is lost, and its file keeps saying `running`), and a failed run cannot be continued from the failed
+step.
