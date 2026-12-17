@@ -46,6 +46,9 @@ export const WORKFLOW_LIMITS = {
  */
 export type TriggerKind = 'manual' | 'webhook' | 'schedule';
 
+/** The same three, in the order they are offered. Listed once so a menu cannot drift from the type. */
+export const TRIGGER_KINDS: readonly TriggerKind[] = ['manual', 'webhook', 'schedule'];
+
 export interface ManualTriggerConfig {
   /** Optional note shown on the trigger node: what a person should know before starting it by hand. */
   note?: string;

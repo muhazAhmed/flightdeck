@@ -13,7 +13,8 @@ DECISIONS.md, "The rebuild".
 
 | Feature | Status | Notes |
 |---|---|---|
-| List workflows | **done** | Name, description, step count, trigger (word and icon, never colour alone) and last-edited time, most recently edited first. Summaries only; the list never loads whole graphs. |
+| List workflows | **done** | A card per workflow: a tile in the trigger's colour, name, description, step count, trigger (word and icon, never colour alone) and last-edited time, most recently edited first. Summaries only; the list never loads whole graphs. |
+| Search and filter the list | **done** | Above two or more workflows: a search field matching name and description, a chip per trigger kind with its count (chips for a kind nobody uses are not shown), and a grid/list toggle. All of it is client-side over the summaries already fetched; nothing is persisted, so the page opens unfiltered in the grid. The chips filter on the real trigger — there are no draft or archived states to filter by, because workflows do not have them. |
 | Create a workflow | **done** | Name (max 80 characters) and an optional one-line description (max 300). A new workflow has the manual trigger and no steps. |
 | Delete a workflow | **done** | Confirms first; removes the file. |
 | Stored as one JSON file each | **done** | `~/.flightdeck/workflows/<uuid>.json`, written atomically. A corrupt file is skipped by the list and left on disk, so it costs one workflow and not all of them. Ids are generated server-side. |
@@ -100,7 +101,7 @@ Four sections: **General**, **Assistant**, **Terminal**, **Updates**. Nothing el
 
 | Feature | Status | Notes |
 |---|---|---|
-| Sidebar with five pages, collapsible | **done** | Workflows, Projects, Chat, Terminal, Settings, grouped as Build and Work with Settings below a hairline. Collapses to a 64px icon rail. |
+| Sidebar with five pages, collapsible | **done** | Workflows, Projects, Chat, Terminal, Settings, grouped as Build and Work with Settings below a hairline. Collapses to a 64px icon rail. Carries the product mark, drawn in `currentColor` so it follows the accent. |
 | Keyboard shortcuts for the pages | **done** | Alt+1…5 (⌥1…5 on a Mac) switch pages; the hint appears on a row when you hover it. Not bound to Cmd/Ctrl+digit, which the browser owns. A text field keeps its keys; the terminal does not, so you can always leave it. |
 | GitHub sign-in status in the sidebar | **done** | Shows the `gh` account or "Not signed in"; click goes to Settings. |
 | Sign in to GitHub by pasting a token | done | Settings → GitHub shows the connection and, when it is missing or signed out, the card that takes a token. The token goes straight to `gh auth login --with-token`; Flight Deck never stores it. |

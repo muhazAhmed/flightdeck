@@ -43,6 +43,16 @@
   --color-fill-warn: var(--fill-warn);
   --color-fill-info: var(--fill-info);
   --color-fill-danger: var(--fill-danger);
+  --color-kind-agent: var(--kind-agent);
+  --color-kind-agent-fill: var(--kind-agent-fill);
+  --color-kind-http: var(--kind-http);
+  --color-kind-http-fill: var(--kind-http-fill);
+  --color-kind-git: var(--kind-git);
+  --color-kind-git-fill: var(--kind-git-fill);
+  --color-kind-branch: var(--kind-branch);
+  --color-kind-branch-fill: var(--kind-branch-fill);
+  --color-kind-note: var(--kind-note);
+  --color-kind-note-fill: var(--kind-note-fill);
   --color-scrim: var(--scrim);
   --color-term-bg: var(--term-bg);
   --color-term-fg: var(--term-fg);

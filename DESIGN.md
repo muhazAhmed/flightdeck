@@ -88,6 +88,36 @@ Ink values dark enough to read as text on a light surface, plus a `--fill-*` tin
 Ink and fill are separate tokens because they have opposite jobs. The ink is a mark on a surface; the fill is
 the surface behind it. Using the ink as a background fails contrast, which is why a tinted fill exists at all.
 
+### Kind tints
+
+One hue per kind of node, so a graph can be read by colour before it is read by word. Same ink-and-fill
+pairing as the semantic set, and the same rule: the ink is a mark, the fill is the surface behind it.
+
+| Ink | Light | Dark | Fill | Light | Dark | Used for |
+|---|---|---|---|---|---|---|
+| `--kind-agent` | `#6d28d9` | `#c4b5fd` | `--kind-agent-fill` | `#f1ecfe` | `#251c3f` | Claude steps |
+| `--kind-http` | `#1d4ed8` | `#93b4fd` | `--kind-http-fill` | `#e8eefd` | `#16233f` | HTTP steps, webhook triggers |
+| `--kind-git` | `#a21caf` | `#f0abfc` | `--kind-git-fill` | `#fbeafc` | `#331338` | git steps |
+| `--kind-branch` | `#0e7490` | `#67e8f9` | `--kind-branch-fill` | `#e2f5f9` | `#0e2c33` | conditions, schedule triggers |
+| `--kind-note` | `#6b7384` | `#9aa3b8` | `--kind-note-fill` | `#f1f3f7` | `#1b2130` | notes, manual triggers |
+
+**These are category, never status.** No green, no red, no amber anywhere in the set, because those three
+already mean succeeded, failed and warning. A node's tile says what it is; its mark says how it went, and the
+two never use the same colour.
+
+Drawn in one place — `client/features/workflows/kinds.ts` — as an icon and a pair of classes per kind, so the
+canvas, the palette, the inspector and the workflow cards all show the same tile. The classes are written out
+in full rather than built from the kind name, because Tailwind reads source text and not runtime strings.
+
+### The product mark
+
+`client/app/Mark.tsx`: a paper dart folded down the middle, drawn in `currentColor` so it takes whatever accent
+is set in Settings. Two paths at different opacities — the fold is the only reason it reads as paper rather
+than as a triangle. It appears as a 26px accent tile in the sidebar header and stays when the rail collapses.
+`public/favicon.svg` is the same geometry with the default accent baked in, because a favicon is fetched
+outside the document and cannot read a CSS variable; the PNG favicon stays behind it as a fallback. If one
+changes, change both.
+
 ### Terminal
 
 | Token | Light | Dark |

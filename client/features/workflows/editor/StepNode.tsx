@@ -1,16 +1,9 @@
 import type { PointerEvent } from 'react';
-import { Check, GitBranch, Globe, Loader2, Minus, Split, Sparkles, StickyNote, X, type LucideIcon } from 'lucide-react';
+import { Check, Loader2, Minus, X, type LucideIcon } from 'lucide-react';
 import type { RunStepStatus } from '@shared/runs';
-import { BRANCH_OUTPUTS, type BranchOutput, type StepKind, type WorkflowStep } from '@shared/workflows';
+import { BRANCH_OUTPUTS, type BranchOutput, type WorkflowStep } from '@shared/workflows';
+import { KIND_STYLE } from '../kinds';
 import { NODE_WIDTH, nodeHeight } from './geometry';
-
-const ICONS: Record<StepKind, LucideIcon> = {
-  agent: Sparkles,
-  http: Globe,
-  git: GitBranch,
-  branch: Split,
-  note: StickyNote
-};
 
 /** `ok` and `refused` are only set on the node under the cursor while a connection is being dragged. */
 export type ConnectTarget = 'ok' | 'refused' | null;
@@ -68,7 +61,7 @@ export function StepNode({
   onBodyPointerDown,
   onPortPointerDown
 }: StepNodeProps) {
-  const Icon = ICONS[step.kind];
+  const { icon: Icon, tile } = KIND_STYLE[step.kind];
   const height = nodeHeight(step.kind);
   const isNote = step.kind === 'note';
   const isBranch = step.kind === 'branch';
@@ -94,8 +87,8 @@ export function StepNode({
       className={`absolute box-border flex cursor-move select-none items-center gap-2.5 rounded-card px-3 ${frame} ${tone}`}
       style={{ left: step.position.x, top: step.position.y, width: NODE_WIDTH, height }}
     >
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-control bg-accent-subtle text-accent-bright">
-        <Icon className="h-3.5 w-3.5" aria-hidden />
+      <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-control ${tile}`}>
+        <Icon className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden />
       </div>
       {/* Branch reserves room on the right for its true/false labels. */}
       <div className={`min-w-0 flex-1 ${isBranch ? 'pr-9' : ''}`}>

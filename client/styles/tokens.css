@@ -61,6 +61,26 @@
   --fill-info: #e8eefd;
 
   /*
+   * KIND TINTS. One hue per kind of node, so a graph can be read by shape and colour before it is
+   * read by word: violet is Claude, blue is an HTTP call, plum is git, cyan is a condition, grey is
+   * a note. Each is an INK with a FILL behind it, the same pairing as the semantic set.
+   *
+   * These are CATEGORY, never STATUS, and the hues are chosen to keep that line: no green, no red,
+   * no amber anywhere in the set, because those three already mean succeeded, failed and warning
+   * (rule 2). A node's colour says what it is; its mark says how it went.
+   */
+  --kind-agent: #6d28d9;
+  --kind-agent-fill: #f1ecfe;
+  --kind-http: #1d4ed8;
+  --kind-http-fill: #e8eefd;
+  --kind-git: #a21caf;
+  --kind-git-fill: #fbeafc;
+  --kind-branch: #0e7490;
+  --kind-branch-fill: #e2f5f9;
+  --kind-note: #6b7384;
+  --kind-note-fill: #f1f3f7;
+
+  /*
    * THE TERMINAL IS DARK, in both themes, and that is deliberate rather than an oversight. Shells
    * emit ANSI colours chosen by other people for a dark background; rendering them on white makes
    * yellow and cyan illegible and nothing in our control fixes it. So the terminal is a dark

@@ -35,6 +35,19 @@
   --fill-danger: #3a1a1a;
   --fill-info: #16233f;
 
+  /* Kind tints move up the ramp, like everything else here: the ink has to read on near-black and
+   * the fill has to stay a tint rather than become a block of colour. */
+  --kind-agent: #c4b5fd;
+  --kind-agent-fill: #251c3f;
+  --kind-http: #93b4fd;
+  --kind-http-fill: #16233f;
+  --kind-git: #f0abfc;
+  --kind-git-fill: #331338;
+  --kind-branch: #67e8f9;
+  --kind-branch-fill: #0e2c33;
+  --kind-note: #9aa3b8;
+  --kind-note-fill: #1b2130;
+
   /* The terminal is already dark; on a dark app it only needs to stop being a separate plane. */
   --term-bg: #0d1017;
 

@@ -1,0 +1,14 @@
+<!--
+  The product mark as a tab icon. Same geometry as client/app/Mark.tsx; change both together.
+
+  The two colours are literals because a favicon is fetched by the browser outside the document and
+  cannot read a CSS variable. They are the default accent (#6d28d9) and its foreground, which is
+  what the mark looks like before anyone changes the accent in Settings.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7.5" fill="#6d28d9"/>
+  <g transform="translate(4 4) scale(1)" fill="#ffffff">
+    <path d="M12 2.2 3.4 21.4 12 17.2Z" opacity="0.65"/>
+    <path d="M12 2.2 20.6 21.4 12 17.2Z"/>
+  </g>
+</svg>

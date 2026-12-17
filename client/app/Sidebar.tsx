@@ -4,6 +4,7 @@ import { useTools } from '@/features/tools/useTools';
 import { SHORTCUT_VIEWS, shortcutLabel } from '@/hooks/useNavShortcuts';
 import { cn } from '@/lib/cn';
 import { useWorkspace, type View } from '@/store/workspace';
+import { Mark } from './Mark';
 
 interface NavItem {
   view: View;
@@ -54,16 +55,27 @@ export function Sidebar() {
         // A whisper of a gradient, from the white surface to the app's own ground. It is the one
         // thing that keeps a tall flat panel from reading as a blank margin, and it costs no token
         // that is not already in the palette.
-        'group/rail flex h-full shrink-0 flex-col border-r border-border-subtle bg-gradient-to-b from-surface-1 to-bg-base',
+        'group/rail relative isolate flex h-full shrink-0 flex-col overflow-hidden border-r border-border-subtle bg-gradient-to-b from-surface-1 to-bg-base',
         collapsed ? 'w-[64px]' : 'w-[236px]'
       )}
       aria-label="Main"
     >
+      {/* The accent, pooled at the foot of the rail. It gives a tall column somewhere to end, and
+          it is the one place the app's colour appears without also being a control. */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-56 bg-[radial-gradient(90%_80%_at_20%_100%,var(--accent-subtle)_0%,transparent_75%)] opacity-70"
+      />
+
       {/* px-5 is not arbitrary: it is the 10px rail gutter plus the 10px pad inside a row, so the
           wordmark starts on the same vertical line as every icon and group label below it. */}
       <header className={cn('flex h-14 items-center gap-2.5 px-5', collapsed && 'justify-center px-0')}>
-        {/* The wordmark alone. The logo mark was tried here and looked like a sticker on a clean
-            panel — at 22px it reads as a blob, and the window already carries it as the favicon. */}
+        {/* The mark is a drawn tile now, not the old PNG that read as a sticker at this size. It
+            stays when the rail collapses, because then it is the only thing left saying where you
+            are. */}
+        <span className="grid size-[26px] shrink-0 place-items-center rounded-[7px] bg-accent text-accent-fg shadow-card">
+          <Mark className="size-[15px]" />
+        </span>
         {collapsed ? null : (
           <span className="flex-1 truncate text-[14.5px] font-semibold tracking-[-0.015em] text-text-primary">
             Flight Deck

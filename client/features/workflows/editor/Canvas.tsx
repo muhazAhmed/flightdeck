@@ -282,6 +282,19 @@ export function Canvas(props: CanvasProps) {
         backgroundPosition: `${viewport.x - tile / 2}px ${viewport.y - tile / 2}px`
       }}
     >
+      {/* A wash of the accent, pinned to the window rather than to the graph, so the canvas has a
+          top-left where a run begins instead of being a uniform field of dots. It does not pan: it
+          is lighting, not content, and anything that moved with the graph would read as an object. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          backgroundImage:
+            'radial-gradient(60% 55% at 12% 0%, var(--accent-subtle) 0%, transparent 70%), radial-gradient(45% 45% at 100% 100%, var(--accent-subtle) 0%, transparent 70%)',
+          opacity: 0.55
+        }}
+      />
+
       <div
         className="absolute left-0 top-0"
         style={{

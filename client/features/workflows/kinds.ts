@@ -1,0 +1,30 @@
+import { Clock, GitBranch, Globe, MousePointerClick, Split, Sparkles, StickyNote, type LucideIcon } from 'lucide-react';
+import type { StepKind, TriggerKind } from '@shared/workflows';
+
+/**
+ * One icon and one tint per kind of step, in one place.
+ *
+ * The canvas, the palette, the inspector and the workflow cards all draw the same tile, so a kind
+ * looks the same wherever it appears. The classes are written out in full rather than built from
+ * the kind name because Tailwind reads source text, not runtime strings.
+ *
+ * The tints are CATEGORY, never STATUS — see the comment on the tokens in `styles/tokens.css`.
+ */
+export const KIND_STYLE: Record<StepKind, { icon: LucideIcon; tile: string; ink: string }> = {
+  agent: { icon: Sparkles, tile: 'bg-kind-agent-fill text-kind-agent', ink: 'text-kind-agent' },
+  http: { icon: Globe, tile: 'bg-kind-http-fill text-kind-http', ink: 'text-kind-http' },
+  git: { icon: GitBranch, tile: 'bg-kind-git-fill text-kind-git', ink: 'text-kind-git' },
+  branch: { icon: Split, tile: 'bg-kind-branch-fill text-kind-branch', ink: 'text-kind-branch' },
+  note: { icon: StickyNote, tile: 'bg-kind-note-fill text-kind-note', ink: 'text-kind-note' }
+};
+
+/**
+ * The same idea for the three ways a run can start, borrowing the step palette rather than adding
+ * hues: a workflow's tile is its trigger, so the card and the filter chip agree without a legend.
+ * The label is always shown with the icon — a chip has to read in grayscale.
+ */
+export const TRIGGER_STYLE: Record<TriggerKind, { icon: LucideIcon; label: string; tile: string }> = {
+  manual: { icon: MousePointerClick, label: 'Manual', tile: 'bg-kind-note-fill text-kind-note' },
+  webhook: { icon: Globe, label: 'Webhook', tile: 'bg-kind-http-fill text-kind-http' },
+  schedule: { icon: Clock, label: 'Schedule', tile: 'bg-kind-branch-fill text-kind-branch' }
+};

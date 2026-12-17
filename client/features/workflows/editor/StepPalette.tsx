@@ -1,17 +1,18 @@
 import { useState } from 'react';
-import { GitBranch, Globe, Plus, Sparkles, Split, StickyNote, X, type LucideIcon } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { STEP_LABELS, type StepKind } from '@shared/workflows';
+import { KIND_STYLE } from '../kinds';
 
 export interface StepPaletteProps {
   onAdd: (kind: StepKind) => void;
 }
 
-const ENTRIES: { kind: StepKind; icon: LucideIcon; description: string }[] = [
-  { kind: 'agent', icon: Sparkles, description: 'Hand a prompt to Claude in one of your projects.' },
-  { kind: 'http', icon: Globe, description: 'Call an API and keep the response.' },
-  { kind: 'git', icon: GitBranch, description: 'Read status or diff, or stage changes. Never commits.' },
-  { kind: 'branch', icon: Split, description: 'If / else: follow one of two paths.' },
-  { kind: 'note', icon: StickyNote, description: 'A label for the canvas. Does nothing when run.' }
+const ENTRIES: { kind: StepKind; description: string }[] = [
+  { kind: 'agent', description: 'Hand a prompt to Claude in one of your projects.' },
+  { kind: 'http', description: 'Call an API and keep the response.' },
+  { kind: 'git', description: 'Read status or diff, or stage changes. Never commits.' },
+  { kind: 'branch', description: 'If / else: follow one of two paths.' },
+  { kind: 'note', description: 'A label for the canvas. Does nothing when run.' }
 ];
 
 export function StepPalette({ onAdd }: StepPaletteProps) {
@@ -46,21 +47,26 @@ export function StepPalette({ onAdd }: StepPaletteProps) {
         </button>
       </div>
       <ul className="flex flex-col p-1.5 pt-0.5">
-        {ENTRIES.map(({ kind, icon: Icon, description }) => (
+        {ENTRIES.map(({ kind, description }) => {
+          const { icon: Icon, tile } = KIND_STYLE[kind];
+          return (
           <li key={kind}>
             <button
               type="button"
               onClick={() => onAdd(kind)}
               className="flex w-full items-start gap-2.5 rounded-control px-2 py-1.5 text-left hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
             >
-              <Icon className="mt-0.5 size-4 shrink-0 text-accent-bright" aria-hidden />
+              <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-control ${tile}`}>
+                <Icon className="size-3.5" strokeWidth={2.25} aria-hidden />
+              </span>
               <span className="flex min-w-0 flex-col">
                 <span className="text-[13px] font-medium text-text-primary">{STEP_LABELS[kind]}</span>
                 <span className="text-[12px] leading-snug text-text-muted">{description}</span>
               </span>
             </button>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </div>
   );
