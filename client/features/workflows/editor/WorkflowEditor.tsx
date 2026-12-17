@@ -83,11 +83,12 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
   }, [run.run]);
 
   // Watching a run means watching the canvas, so the panel opens itself when one is already going —
-  // and when a webhook started one, because a delivery nobody on this page asked for is exactly the
-  // thing you want to be shown rather than left to find. A later delivery is a new run id, so
-  // closing the panel holds until the next one.
+  // and when anything other than this page started one, because a run nobody here asked for is
+  // exactly the thing you want to be shown rather than left to find. A later one is a new run id,
+  // so closing the panel holds until then.
   useEffect(() => {
-    if (run.running || run.run?.startedBy === 'webhook') setShowRun(true);
+    const elsewhere = run.run?.startedBy === 'webhook' || run.run?.startedBy === 'schedule';
+    if (run.running || elsewhere) setShowRun(true);
   }, [run.running, run.run?.id, run.run?.startedBy]);
 
   /**

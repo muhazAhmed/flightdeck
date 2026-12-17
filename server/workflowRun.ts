@@ -207,7 +207,7 @@ interface StepOutcome {
  */
 export function startRun(
   workflow: Workflow,
-  delivery?: { kind: TriggerKind; payload: TriggerPayload }
+  delivery?: { kind: TriggerKind; payload?: TriggerPayload }
 ): { run: Run } | { problem: string; code?: string } {
   if (runningRunId(workflow.id)) return { problem: 'This workflow is already running.', code: 'BUSY' };
 
@@ -221,7 +221,7 @@ export function startRun(
     endedAt: null,
     steps: [],
     startedBy: delivery?.kind ?? 'manual',
-    ...(delivery ? { triggerBody: clip(delivery.payload.body) } : {})
+    ...(delivery?.payload ? { triggerBody: clip(delivery.payload.body) } : {})
   };
   const entry: Live = {
     run,

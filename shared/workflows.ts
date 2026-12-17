@@ -86,7 +86,10 @@ export function normaliseHookPath(raw: string | undefined | null): string | null
 }
 
 export interface ScheduleTriggerConfig {
-  /** A cron expression, kept as text: validating it belongs with the scheduler that will run it. */
+  /**
+   * A five-field cron expression, read in local time. Parsed by `shared/cron.ts`, checked on save,
+   * and acted on by the timer in `server/schedule.ts` while Flight Deck is running.
+   */
   cron?: string;
 }
 

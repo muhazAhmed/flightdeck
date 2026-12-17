@@ -16,9 +16,9 @@ Five pages behind one sidebar: **Workflows** (the landing page), **Projects**, *
 Be exact about how far it has got. A workflow is a graph stored as one JSON file. The Workflows page lists,
 creates and deletes them; the canvas editor draws them; the runner executes one pass, one step at a time, and
 writes the result to `~/.flightdeck/runs/`. A run starts from the Run button or from a webhook delivery to
-`POST /hooks/<path>`. **Schedule triggers are not built** — nothing watches the clock, so a schedule trigger
-only runs when someone presses Run. There is also no delivery queue, no retry, and a run does not survive
-restarting the server. Do not write code, comments or docs that assume any of those exist.
+`POST /hooks/<path>`, or from a schedule trigger when a timer in this process reaches its minute. **There is
+no queue, no retry, no catch-up for a schedule whose minute passed while the app was closed, and a run does
+not survive restarting the server.** Do not write code, comments or docs that assume any of those exist.
 
 ## Stack
 
@@ -119,11 +119,14 @@ project repos — those are live client work.
   exist (see API.md — this CLI has no `--permission-prompt-tool`).
 - Do not build agent routing. Flight Deck runs **one `claude` session per task** and shows what it does. No
   orchestrator process of our own, no message bus between agents, no worktrees or per-agent branches, no
-  scheduled or remote runs. A previous attempt at that is why this line exists; see DECISIONS.md. If the
-  workflow runner is built, a step that needs an agent hands it to one session and waits — it does not become
-  a scheduler.
+  remote runs. A previous attempt at that is why this line exists; see DECISIONS.md. A step that needs an
+  agent hands it to one session and waits — it does not become a scheduler.
+  - This line used to forbid scheduled runs too. The owner asked for them, so a `setTimeout` in
+    `server/schedule.ts` now calls the same `startRun` the Run button calls (DECISIONS.md, "Schedule
+    triggers"). That is the whole of what was allowed: still no queue, no catch-up for a minute that passed
+    while the app was closed, no retries, and nothing dispatched to anywhere but this process.
 - Do not put a database behind workflows. They are files on purpose (DECISIONS.md).
-- Do not describe a schedule trigger, a delivery queue, a retry or a resumed run as existing until they do.
+- Do not describe a delivery queue, a retry, a caught-up schedule or a resumed run as existing until they do.
 - Do not run experiments against the user's real project repos while developing Flight
   Deck itself. Create a scratch repo.
 

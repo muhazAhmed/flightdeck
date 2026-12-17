@@ -224,7 +224,8 @@ steps: RunStep[], error?, startedBy?, triggerBody?}`; each `RunStep` is `{stepId
 branchTaken?}`. `RunStatus` is `running | succeeded | failed | stopped`; `RunStepStatus` is
 `running | succeeded | failed | skipped`. Errors inside a run are `{message, detail?, code?}`, `detail` being the
 real stderr, HTTP body or exception text. `startedBy` is `manual | webhook | schedule` and is optional: a run file
-written before webhooks existed has none. `triggerBody` is the webhook body as delivered, truncated to 20000
+written before webhooks existed has none. A run started by a schedule trigger's timer has `startedBy: 'schedule'`;
+there is no schedule endpoint, and such a run appears in the endpoints below like any other. `triggerBody` is the webhook body as delivered, truncated to 20000
 characters, and is absent on a manual run. `RunSummary` carries `startedBy` too.
 
 `GET /api/workflows/:id/runs` -> `{runs: RunSummary[], runningId: string | null}` (newest first; a summary has no steps)

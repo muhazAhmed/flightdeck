@@ -17,6 +17,7 @@ import {
   type WorkflowStep,
   type WorkflowTrigger
 } from '@shared/workflows';
+import { nextCronTimes, parseCron } from '@shared/cron';
 import type { Graph, GraphWarning } from './graph';
 import type { Selection } from './useWorkflowEditor';
 import { FieldLabel, Note, SelectField, TextArea, TextField } from './fields';
@@ -339,15 +340,7 @@ function TriggerForm({ trigger, onChange }: { trigger: WorkflowTrigger; onChange
       {trigger.kind === 'webhook' ? (
         <WebhookFields path={config.path ?? ''} secret={config.secret ?? ''} onChange={setConfig} />
       ) : null}
-      {trigger.kind === 'schedule' ? (
-        <>
-          <TextField label="Cron expression" value={config.cron ?? ''} mono placeholder="0 9 * * 1-5" onChange={(v) => setConfig({ cron: v })} />
-          <Note>
-            Recorded, not watched: nothing checks the clock yet, so a schedule fires only when you press Run. A webhook
-            trigger does fire on its own.
-          </Note>
-        </>
-      ) : null}
+      {trigger.kind === 'schedule' ? <ScheduleFields cron={config.cron ?? ''} onChange={setConfig} /> : null}
       <Note>The trigger is where every workflow starts, so it cannot be deleted.</Note>
     </>
   );
@@ -445,6 +438,84 @@ function WebhookFields({
         Flight Deck listens on this machine only. A service on the internet reaches it through a tunnel you point at
         this port — and that is the moment the secret stops being optional. A delivery that arrives while this
         workflow is already running is refused rather than queued.
+      </Note>
+    </>
+  );
+}
+
+/** Ready-made expressions, because the five fields are the part of cron nobody enjoys. */
+const CRON_PRESETS: { label: string; cron: string }[] = [
+  { label: 'Every hour', cron: '0 * * * *' },
+  { label: 'Weekdays at 09:00', cron: '0 9 * * 1-5' },
+  { label: 'Every day at 18:00', cron: '0 18 * * *' },
+  { label: 'Mondays at 08:30', cron: '30 8 * * 1' }
+];
+
+/**
+ * The schedule trigger's fields.
+ *
+ * The expression is checked as it is typed and answered with the next three times it would fire,
+ * in this machine's own time zone. A cron expression is write-only otherwise: `30 8 * * 1` is not
+ * something anyone should have to run in their head to find out they meant something else.
+ */
+function ScheduleFields({ cron, onChange }: { cron: string; onChange: (patch: Record<string, string>) => void }) {
+  const typed = cron.trim();
+  const parsed = typed ? parseCron(typed) : null;
+  const upcoming = parsed && 'fields' in parsed ? nextCronTimes(parsed.fields, new Date(), 3) : [];
+
+  return (
+    <>
+      <TextField
+        label="Cron expression"
+        value={cron}
+        mono
+        placeholder="0 9 * * 1-5"
+        maxLength={120}
+        onChange={(v) => onChange({ cron: v })}
+        hint={
+          parsed && 'problem' in parsed ? (
+            <span className="text-danger">{parsed.problem}</span>
+          ) : typed ? (
+            <>minute · hour · day of the month · month · day of the week</>
+          ) : (
+            <span className="text-warn">Nothing runs on its own until this has an expression.</span>
+          )
+        }
+      />
+      <div className="flex flex-wrap gap-1.5">
+        {CRON_PRESETS.map((preset) => (
+          <button
+            key={preset.cron}
+            type="button"
+            onClick={() => onChange({ cron: preset.cron })}
+            className="rounded-control border border-border-default px-2 py-1 text-[12px] text-text-secondary hover:bg-surface-2 hover:text-text-primary"
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+      {upcoming.length > 0 ? (
+        <div className="flex flex-col gap-1">
+          <FieldLabel htmlFor="cron-next">Next</FieldLabel>
+          <ul id="cron-next" className="flex flex-col gap-0.5 rounded-control bg-surface-2 px-2 py-1.5">
+            {upcoming.map((time) => (
+              <li key={time.toISOString()} className="font-mono text-[12px] leading-snug text-text-secondary">
+                {time.toLocaleString(undefined, {
+                  weekday: 'short',
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit'
+                })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <Note>
+        Times are this machine's own, and a schedule only fires while Flight Deck is running — a minute that
+        passes with it closed, or the machine asleep, is skipped rather than caught up later. A run still going
+        when the next minute comes round means that minute is skipped too.
       </Note>
     </>
   );

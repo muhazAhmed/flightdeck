@@ -8,10 +8,11 @@ Not deployed. Not multi-user. No auth. Runs on `localhost` on one machine.
 **Status, plainly:** the app shell, project import, a Claude chat, a universal terminal and settings are
 built. A workflow is a graph stored as a JSON file, and the Workflows page can list, create and delete
 them, and opening one shows a node editor (a canvas) that edits and autosaves the graph. **The runner is
-built:** a Run button executes a workflow, one step at a time, and the run is kept as a file. Only that button
-starts anything but a webhook delivery: a webhook trigger fires a run when something POSTs to `/hooks/<path>`,
-a schedule trigger is recorded but never fires, steps do not run in parallel, and a run does not survive a
-server restart.
+built:** a Run button executes a workflow, one step at a time, and the run is kept as a file. Three things start
+a run: that button, a webhook delivery (a webhook trigger fires when something POSTs to `/hooks/<path>`), and a
+schedule trigger (a timer in the server process fires a cron expression, in local time, while Flight Deck is
+running). Missed minutes are not caught up, steps do not run in parallel, and a run does not survive a server
+restart.
 
 ---
 
@@ -272,6 +273,27 @@ parsed body (a numeric part indexes an array). Anything unknown is empty text. A
 An open editor learns about a run it did not start by polling `GET /api/workflows/:id/runs` every 3 seconds
 (`useWorkflowRun.ts`), then following the run stream as for any other run.
 
+### Schedules
+
+`server/schedule.ts` is one `setTimeout`, re-armed from the clock after every tick (not a 60 second interval, so a
+slow tick or a sleeping machine cannot walk the fire time off the top of the minute). Each tick, shortly after the
+turn of the minute, it lists every workflow, takes those whose trigger is `schedule`, and for each whose cron
+expression matches the current local minute calls `startRun(workflow, {kind: 'schedule'})`, the function the Run
+button's route calls. `tick(now)` takes the time as an argument so the decision can be tested at any time of day.
+A per-workflow record of the last minute fired stops a tick that lands twice from starting two runs. A workflow
+already running answers `BUSY` from `startRun`; the minute is skipped and the skip is logged. It is not queued.
+An expression that does not parse is skipped silently, because the editor already says so under the field and
+saving one is refused (`triggerProblem` in `server/workflowShape.ts`; an empty expression is allowed). The timer
+is started in `server/index.ts` only after `app.listen`, so a run cannot begin before the page it belongs to can
+be opened, and is stopped on shutdown before the runs are.
+
+`shared/cron.ts` holds the grammar and is shared, not server-only, because the editor shows the next fire times
+with the same code the timer fires on. `parseCron` returns `{fields}` or `{problem}`; `cronMatches(fields, date)`
+decides one minute; `nextCronTimes(fields, after, count)` walks forward skipping whole days that cannot match and
+gives up after a year, so `0 0 30 2 *` yields nothing. All of it is local time. There is no catch-up: a minute
+that passes while the server is down or the machine is asleep is skipped. A run started this way carries
+`startedBy: 'schedule'`.
+
 ---
 
 ## API surface
@@ -300,6 +322,7 @@ Ten route groups, registered in `server/index.ts` and nothing else: **projects**
 
 ## Not built (and not promised)
 
-- Schedule triggers that fire (nothing watches the clock), parallel steps, retries, resuming a run after a server
-  restart, a queue for deliveries that arrive mid-run, and a log of webhook deliveries.
+- Catch-up or backfill for schedules missed while Flight Deck was closed, a queue for schedules or deliveries
+  that arrive mid-run, a timezone setting (local time only), cron macros and a seconds field, parallel steps,
+  retries, resuming a run after a server restart, and a log of webhook deliveries.
 - Anything that makes a workflow's outputs reach GitHub or a ticket tracker (see the open question above).

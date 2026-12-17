@@ -1041,8 +1041,7 @@ one that does not, so the run counts steps and stops at 200 (`RUN_LIMITS.steps`)
 It is a number the user can be told, where an undetected cycle is a hang.
 
 **Triggers.** At the time of the runner, only the Run button started a run. Webhooks have since been built
-(see "Webhook triggers" below). A `schedule` trigger is still recorded and never fires: nothing watches a clock,
-and adding that would need its own decision.
+(see "Webhook triggers" below), and so have schedule triggers (see "Schedule triggers" below).
 
 **The git step is read and stage only.** `status`, `diff` and `stage-all`, through `server/git-exec.ts`, with the
 folder resolved server-side from a project id (CLAUDE.md rule 5). It does not commit, push or switch branches.
@@ -1096,6 +1095,58 @@ would need a channel per workflow and reconnect logic for one machine and one pe
 appear up to 3 seconds late, and a run that starts and ends between two polls is shown from its file instead of
 streamed.
 
-**Still not built.** Schedule triggers firing, parallel steps, retries, resuming a run after a server restart, a
-delivery queue and a log of webhook deliveries. Reaching the endpoint from the internet means pointing a tunnel
-at the port; Flight Deck does not open one.
+**Still not built.** Parallel steps, retries, resuming a run after a server restart, a delivery queue and a log of
+webhook deliveries. (Schedule triggers firing were on this list and are now built, below.) Reaching the endpoint
+from the internet means pointing a tunnel at the port; Flight Deck does not open one.
+
+
+## Schedule triggers
+
+**What the rule was.** CLAUDE.md said Flight Deck has no scheduled or remote runs, and this file said adding
+scheduled runs "would need a decision first". Until now a `schedule` trigger was stored and never fired.
+
+**What was decided.** The owner asked for schedule triggers to work, and that request is the decision. This entry
+records it so the rule is not quietly worn away. CLAUDE.md's wording is edited separately by the owner.
+
+**What is now allowed.** An in-process timer (`server/schedule.ts`) that, once a minute, starts a run through the
+same `startRun` the Run button uses. The run is one pass over one graph, like any other.
+
+**What is still forbidden.** An orchestrator, a message bus between agents, worktrees or per-agent branches, remote
+runs, a queue, and catch-up. None of those is implied by a timer calling `startRun`, and a change that wants one
+needs its own decision.
+
+**One timer re-armed from the clock, not an interval.** Each tick sets the next `setTimeout` to the next turn of
+the minute (plus 250 ms). A 60 second interval drifts, and after a sleeping machine wakes it fires at whatever
+second it happens to be. A per-workflow record of the last minute fired means a tick that lands twice cannot run a
+workflow twice. The timer is `unref`'d so it is not what keeps the process alive, and it starts only after the
+server is listening.
+
+**Local time.** `0 9 * * 1-5` means nine in the morning where the person is. There is no timezone setting.
+
+**No catch-up.** A minute that passes while Flight Deck is closed or the machine is asleep did not happen. Waking up
+to a backlog of runs editing a repository is the behaviour nobody wants from a tool on their own laptop, and "it
+runs when I am running" is something a person can hold in their head. The cost: a schedule is not a guarantee. A
+job that must run exactly once a day should not depend on this.
+
+**A busy workflow skips the minute.** If the last scheduled run is still going, `startRun` answers `BUSY`, the skip
+is logged and nothing is held. Queueing it would make this a scheduler, which is the line CLAUDE.md draws. The same
+one-run-per-workflow rule applies to the Run button and to webhooks.
+
+**Cron is hand-written and shared.** `shared/cron.ts` is a parser of about sixty lines rather than a dependency
+(CLAUDE.md rule 7). It reads a star, numbers, ranges, steps, comma lists and three-letter month and day names, and
+refuses `@daily`-style macros, `L`, `W`, `#` and a seconds field, because accepting a rare form half-working is
+worse than refusing it. Sunday is 0 or 7. When both day fields are restricted a day matches if either does, which
+is cron's surprising rule and the one every other implementation follows; disagreeing with the crontab people
+already know would be worse. It is shared with the client so the editor's "next fire times" come from the code
+that fires, not a second copy that could disagree.
+
+**A malformed expression is refused on save, and ignored by the timer.** `triggerProblem` rejects one with the
+parser's sentence, because a schedule that quietly never fires is the worst thing a schedule can do. An empty one is
+allowed, since that is a workflow still being written. The timer skips an unparseable expression without logging,
+rather than once a minute.
+
+**Verified.** A workflow scheduled for the next minute fired at exactly that minute, recorded `startedBy: schedule`
+and produced exactly one run.
+
+**Still not built.** Catch-up, a queue, retries, second-level or macro cron syntax, a timezone setting, and anything
+firing while Flight Deck is closed.

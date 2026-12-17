@@ -183,9 +183,28 @@ page that matches no rule.
 
 One sidebar, one page, nothing floating. `AppShell` renders the sidebar and whichever page `view` names.
 
-- **Sidebar.** 232px, collapsing to a 64px icon rail (a `title` tooltip carries the label). Items in order:
-  Workflows, Projects, Chat, Terminal, Settings. The active item is marked with `aria-current="page"`. At the
-  bottom, the GitHub account `gh` is signed in as (or "Not signed in"), which opens Settings.
+- **Sidebar.** 236px, collapsing to a 64px icon rail (a `title` tooltip carries the label and its shortcut). It
+  adds no token; everything below is an existing one.
+  - **Ground.** A vertical gradient from `--surface-1` at the top to `--bg-base` at the bottom, with a
+    `--border-subtle` right edge. A tall flat panel reads as a blank margin; this is the least that stops it.
+  - **Header.** The wordmark alone, 14.5px semibold at `-0.015em`, starting on the same vertical line as every
+    icon below it (the rail gutter plus a row's own padding). No logo mark: at this size it read as a sticker on
+    a clean panel, and the window already carries it as the favicon. The collapse button is
+    `--text-muted` and hidden (`opacity-0`) until the rail is hovered or it takes focus — the header is a
+    wordmark, not a toolbar. Collapsed, it is always visible, because it is then the only way back.
+  - **Groups.** Two labelled sections — **Build** (Workflows, Projects) and **Work** (Chat, Terminal) — then a
+    `--border-subtle` hairline and Settings on its own. Labels are 10.5px semibold uppercase, `0.08em`,
+    `--text-muted`. Collapsed, each label becomes a 24px hairline, so the grouping survives without text.
+  - **Items.** 36px tall, 13px, `--text-secondary`; hover fills `--surface-2` and darkens the text to
+    `--text-primary`. The active item is `--accent-subtle` behind `--accent-bright`, medium weight, 2.0 icon
+    stroke (1.75 otherwise), plus a 3×16px `--accent-bright` rail mark in the gutter to its left, so the
+    selected row reads as attached to the edge of the app. Marked with `aria-current="page"`.
+  - **Shortcut hints.** `Alt 1`…`Alt 5` (`⌥1`… on a Mac) right-aligned in `--text-muted` at 10.5px, revealed on
+    hover of that row only. They are real keys (`client/hooks/useNavShortcuts.ts`); a hint for a key that did
+    nothing would be a lie.
+  - **Footer.** The GitHub account `gh` is signed in as (or "Not signed in", or "Checking…") as a bordered
+    `--surface-1` card: a caption in the group-label style over the account in `--text-secondary`. Opens
+    Settings. Status is carried by the word, never by the icon alone.
 - **Pages.** Each opens with a `PageHeader` (title, optional subtitle capped near 65 characters, actions on the
   right). The title is the only heading at its size: a page with two 24px headings has no entry point.
 - **Settings** has four sections (General, Assistant, Terminal, Updates), each a column of `Card`s of `Row`s
@@ -244,8 +263,23 @@ A webhook trigger's inspector adds no token. Top to bottom:
 
 There is no enable switch; the URL is live whenever the path is valid.
 
-The run panel's status line gains a muted "from a webhook" (`--text-muted`) after the status when the run's
-`startedBy` is `webhook`. Below it, a **Payload** disclosure (a native `<details>`; summary in `--text-muted`,
+### Trigger inspector: schedule
+
+A schedule trigger's inspector adds no token either.
+
+- **Cron expression** field, mono, with a hint that changes with state: `--danger` carrying the parser's own
+  sentence when the expression cannot be read, `--text-muted` "minute · hour · day of the month · month · day of
+  the week" when it can, `--warn` "Nothing runs on its own until this has an expression" when empty.
+- **Presets**: a wrapped row of four outlined chips (Every hour, Weekdays at 09:00, Every day at 18:00, Mondays
+  at 08:30). Border `--border`, text `--text-secondary`, hover to `--surface-2` and `--text-primary`. Cron's five
+  fields are the part nobody enjoys; a chip writes one for you to then edit.
+- **Next**: the next three fire times, mono 12px on `--surface-2`, in this machine's own locale and time zone.
+  This is the answer to "did I mean what I typed", which an expression alone never gives.
+- One note: times are local, a schedule only fires while Flight Deck is running, and a minute that passes with it
+  closed is skipped rather than caught up.
+
+The run panel's status line gains a muted "from a webhook" or "on a schedule" (`--text-muted`) after the status,
+following the run's `startedBy`. Below it, a **Payload** disclosure (a native `<details>`; summary in `--text-muted`,
 12px) holds the delivered body in a capped code block. It is absent when the run has no `triggerBody`. Neither
 uses colour for meaning.
 

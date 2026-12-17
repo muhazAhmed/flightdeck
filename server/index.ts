@@ -3,6 +3,7 @@ import Fastify from 'fastify';
 import websocket from '@fastify/websocket';
 import * as agent from './agent.js';
 import * as runner from './workflowRun.js';
+import * as schedule from './schedule.js';
 import * as pty from './pty.js';
 import { chatRoutes } from './routes/chats.js';
 import { projectRoutes } from './routes/projects.js';
@@ -60,6 +61,8 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     void (async () => {
       // A shell outliving the app would keep running against a repo with nobody attached.
       pty.disposeAll();
+      // Nothing new should start while the rest is being torn down.
+      schedule.stopSchedules();
       // A run holds an agent, so it has to be told first.
       await runner.shutdownRuns();
       await agent.shutdown();
@@ -70,3 +73,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 await app.listen({ port: PORT, host: '127.0.0.1' });
+
+// Only once the server is up: a schedule that fired during startup would run a graph before the
+// page it belongs to could be opened to watch it.
+schedule.startSchedules((message) => app.log.info(message));

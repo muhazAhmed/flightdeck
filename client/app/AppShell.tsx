@@ -5,6 +5,7 @@ import { SettingsPage } from '@/features/settings/SettingsPage';
 import { useSettings } from '@/features/settings/useSettings';
 import { WorkflowsPage } from '@/features/workflows/WorkflowsPage';
 import { useUpdateCheck } from '@/features/updates/useUpdateCheck';
+import { useNavShortcuts } from '@/hooks/useNavShortcuts';
 import { useWorkspace } from '@/store/workspace';
 import { Sidebar } from './Sidebar';
 
@@ -31,6 +32,8 @@ export function AppShell() {
   const setView = useWorkspace((s) => s.setView);
   // Runs at launch so the "update available" toast appears wherever the user lands, not only on Settings.
   useUpdateCheck(settings.checkForUpdates, () => setView('settings'));
+  // Alt+1…5. Registered on the shell rather than the sidebar, so they keep working with it collapsed.
+  useNavShortcuts();
 
   /*
    * Once the terminal has been opened it stays mounted, hidden, for the rest of the session.

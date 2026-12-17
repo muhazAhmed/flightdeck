@@ -16,6 +16,7 @@ import {
   TRIGGER_ID,
   WORKFLOW_LIMITS,
   normaliseHookPath,
+  type ScheduleTriggerConfig,
   type WebhookTriggerConfig,
   type BranchOutput,
   type StepKind,
@@ -24,6 +25,7 @@ import {
   type WorkflowStep,
   type WorkflowTrigger
 } from '@shared/workflows';
+import { parseCron } from '@shared/cron';
 
 const STEP_KINDS: StepKind[] = ['agent', 'http', 'git', 'branch', 'note'];
 const TRIGGER_KINDS: TriggerKind[] = ['manual', 'webhook', 'schedule'];
@@ -75,6 +77,17 @@ export function triggerProblem(value: unknown): string | null {
       if (typeof config.secret !== 'string' || config.secret.length > WORKFLOW_LIMITS.secret) {
         return `A webhook secret can be at most ${WORKFLOW_LIMITS.secret} characters.`;
       }
+    }
+  }
+  // A cron expression is now something a timer acts on, so it is checked on the way in. An empty
+  // one is a workflow still being written; a malformed one would be a schedule that quietly never
+  // fires, which is the worst thing a schedule can do.
+  if (value.kind === 'schedule') {
+    const config = value.config as ScheduleTriggerConfig;
+    if (config.cron !== undefined && typeof config.cron !== 'string') return 'A cron expression must be text.';
+    if (config.cron?.trim()) {
+      const parsed = parseCron(config.cron);
+      if ('problem' in parsed) return parsed.problem;
     }
   }
   return positionProblem(value.position, 'The trigger');

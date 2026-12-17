@@ -145,6 +145,7 @@ export function RunPanel({ run, error, starting, onStop, onClose, onSelectStep }
           <p className="text-[13px] text-text-secondary">
             {STATUS_LABELS[run.status]}
             {run.startedBy === 'webhook' ? <span className="ml-2 text-text-muted">from a webhook</span> : null}
+            {run.startedBy === 'schedule' ? <span className="ml-2 text-text-muted">on a schedule</span> : null}
             <span className="ml-2 tabular-nums text-text-muted">{elapsed(run.startedAt, run.endedAt, now)}</span>
           </p>
         ) : null}
