@@ -12,6 +12,7 @@ import { terminalRoutes } from './routes/terminal.js';
 import { toolRoutes } from './routes/tools.js';
 import { workflowRoutes } from './routes/workflows.js';
 import { runRoutes } from './routes/runs.js';
+import { hookRoutes } from './routes/hooks.js';
 import { userRoutes } from './routes/user.js';
 
 const PORT = Number(process.env.PORT ?? 5174);
@@ -29,6 +30,8 @@ await app.register(websocket);
 await app.register(projectRoutes);
 await app.register(workflowRoutes);
 await app.register(runRoutes);
+// The one route an outside sender calls. Its own plugin scope, because it reads bodies as text.
+await app.register(hookRoutes);
 await app.register(chatRoutes);
 await app.register(userRoutes);
 await app.register(toolRoutes);
@@ -43,7 +46,7 @@ if (isProduction) {
   const root = fileURLToPath(new URL('../dist', import.meta.url));
   await app.register(fastifyStatic, { root });
   app.setNotFoundHandler((req, reply) => {
-    if (req.url.startsWith('/api')) {
+    if (req.url.startsWith('/api') || req.url.startsWith('/hooks')) {
       reply.status(404).send({ error: { message: `No such route: ${req.url}` } });
       return;
     }

@@ -20,7 +20,8 @@ DECISIONS.md, "The rebuild".
 | The workflow shape | **done** | `shared/workflows.ts`: trigger (`manual`, `webhook`, `schedule`), steps (`agent`, `http`, `git`, `branch`, `note`) with positions and a free-form `config`, and edges. It is a declaration of the shape, not an implementation of any kind. |
 | Node editor (canvas) | **done** | Opening a workflow shows a hand-built canvas (`client/features/workflows/editor/`, no graph library). Pan, ctrl+wheel zoom (0.4 to 2), zoom controls and fit-to-screen, 8px grid snapping, drag nodes. Add steps from a palette: `agent` (Claude), `http`, `git`, `branch` (if/else, outputs `true` and `false`) and `note` (no ports). One trigger node per workflow, kind `manual` by default, which cannot be deleted. Connect by dragging from a node's output port onto another node; a refused connection shows a card saying why. Click a node to edit it in an inspector panel; Delete/Backspace removes the selection, Escape deselects. Undo and redo (Ctrl/Cmd+Z, Shift+Z or Ctrl+Y), 50 deep. Edits autosave 700ms after the last change via `PATCH /api/workflows/:id`. Limits live in `WORKFLOW_LIMITS` (100 steps, 300 edges). |
 | Graph validation | **done** | `server/workflowShape.ts` checks trigger, steps and edges before anything is written; a malformed graph is refused with `BAD_GRAPH`. The client enforces the same connection rules (`editor/graph.ts`) and shows warnings on incomplete nodes. |
-| Webhook and schedule triggers | **partial** | The inspector can set a trigger to `webhook` (path, secret) or `schedule` (cron text) and saves it. The inspector says so plainly: it is recorded, not active. Nothing serves a webhook or watches a clock; only the Run button starts a run. |
+| Webhook trigger | **done** | The inspector sets a trigger to `webhook` with a path and an optional secret, and shows the URL to POST to (with a copy button), a Generate button for the secret and a ready-to-paste `curl`. There is no enable switch: the URL is live as soon as the path is valid. A path is a bare slug under `/hooks/` (lowercase letters, numbers, dash, underscore and slash, at most 80 characters); a pasted full URL or a leading `/hooks/` is trimmed. An empty path is allowed while a workflow is being written and means nothing listens. See the Runner table for what a delivery does. |
+| Schedule trigger | **partial** | The inspector can set a trigger to `schedule` (cron text) and saves it. It is recorded, not active: nothing watches the clock, so a schedule trigger runs only from the Run button. |
 | Name the trigger | **done** | The trigger can be given a name (at most 60 characters, `WORKFLOW_LIMITS.stepName`), shown on the trigger node with its kind above it. Unnamed, the node shows the kind label as before. |
 
 ## Runner
@@ -36,7 +37,12 @@ DECISIONS.md, "The rebuild".
 | Run history | **done** | Each run is a file under `~/.flightdeck/runs/<workflowId>/`, the last 20 per workflow kept. The panel opens on the run in flight, else the most recent one; there is no list of older runs in the UI yet, only the files and `GET /api/workflows/:id/runs`. |
 | Survives a closed tab | **done** | Watching a run is a subscription. Closing the tab does not stop it; reopening the editor reattaches. Shutting the server down stops every run. |
 | Limits | **done** | 20000 characters of output kept per step, 200 steps per run (this is also what ends a cycle), 20 runs kept per workflow (`RUN_LIMITS`). |
-| Webhook and schedule triggers fire | **not built** | Recorded, never fired. |
+| Webhook triggers fire | **done** | `POST /hooks/<path>` starts a run of the workflow that claims the path and answers 202 at once. The server is bound to `127.0.0.1`, so a service on the internet reaches it only through a tunnel you point at the port, and that is when the secret stops being optional. Refused, not queued: a delivery that carries an `Origin` header (403), a path no workflow claims (404), two workflows claiming one path (409), a missing or wrong secret when the workflow has one (401), a workflow that is already running (409 `BUSY`), and any method but POST (405). The body is read as text whatever its content type (1 MiB cap), parsed if it is JSON or form-encoded; GitHub's form `payload=<json>` field is unwrapped. Secret-bearing headers and `?secret=` are stripped before any step can read them. |
+| Trigger data in templates | **done** | `{{ trigger.body }}` or `{{ trigger }}` is the raw body; `{{ trigger.ticket.title }}` (or the long `{{ trigger.body.ticket.title }}`) a field of the parsed body; `{{ trigger.tags.0 }}` an array element; `{{ trigger.headers.x-event }}` and `{{ trigger.query.name }}`. Unknown paths fill in empty, like unknown step names. A manual run has no payload, so every trigger template is empty. |
+| Webhook runs in the editor | **done** | A run records `startedBy` (older run files have none) and, for a webhook, `triggerBody` (truncated to `RUN_LIMITS.output`). The run panel says "from a webhook" and has a collapsible Payload block. An open editor checks `GET /api/workflows/:id/runs` every 3 seconds, attaches to a run it did not start and opens the run panel by itself for a webhook run. |
+| Schedule triggers fire | **not built** | Nothing watches the clock. |
+| Delivery queue | **not built** | A delivery that arrives while the workflow is running is refused, never held. A sender that retries gets through once the run ends. |
+| Webhook delivery log | **not built** | Only the runs a delivery started are kept; a refused delivery leaves no record. |
 | Parallel steps | **not built** | One step at a time. A node with two outgoing edges runs them one after the other. |
 | Resume after a server restart | **not built** | A run is written to disk when it ends, so one in flight when the server dies leaves no file at all — it is gone, not half-recorded. The agent it was waiting on is killed with the server. |
 
@@ -119,9 +125,11 @@ Recorded so we don't drift back into it:
 - **No agent routing of our own.** Flight Deck runs no orchestrator process and passes no messages between
   agents. One `claude` session per task.
 - **No worktrees or per-agent branches.** The working tree is the sandbox.
-- **No scheduled or remote runs.** Nothing starts unless you press Run. (`webhook` and `schedule` trigger kinds
-  are declared in the workflow type and stored; they are not wired to anything and adding that would need a
-  decision first.)
+- **No scheduled or remote runs.** A run starts from the Run button or from a webhook delivered to this machine.
+  Nothing watches a clock: a `schedule` trigger is stored and never fires by itself, and adding that would need a
+  decision first. There is no remote access either; a webhook from the internet needs a tunnel you set up
+  yourself.
 - **No database behind workflows.**
-- **No remote access, tunnel, or phone control.** `localhost` only.
+- **No remote access, tunnel, or phone control.** `localhost` only. Flight Deck does not open a tunnel for
+  webhooks; if you point one at the port, set the trigger's secret.
 - **No auth, no multi-user, no deploy.** One machine, one person.

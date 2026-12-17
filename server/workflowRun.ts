@@ -25,12 +25,27 @@ import {
   type RunStepStatus,
   type RunSummary
 } from '@shared/runs.js';
-import type { AgentStepConfig, GitStepConfig, HttpStepConfig, Workflow, WorkflowStep } from '@shared/workflows';
+import type {
+  AgentStepConfig,
+  GitStepConfig,
+  HttpStepConfig,
+  TriggerKind,
+  Workflow,
+  WorkflowStep
+} from '@shared/workflows';
 import * as agent from './agent.js';
 import { runGit } from './git-exec.js';
 import { stateDir } from './platform.js';
 import * as state from './state.js';
-import { evaluateBranch, fillTemplate, nextStepIds, putOutput, startStepIds, type RunContext } from './runLogic.js';
+import {
+  evaluateBranch,
+  fillTemplate,
+  nextStepIds,
+  putOutput,
+  startStepIds,
+  type RunContext,
+  type TriggerPayload
+} from './runLogic.js';
 
 /** How long agent text is pooled before a chunk is sent on. The client batches again on a frame;
  *  this one keeps the SSE stream from carrying a message per token. */
@@ -38,6 +53,8 @@ const OUTPUT_FLUSH_MS = 60;
 
 interface Live {
   run: Run;
+  /** What arrived with the delivery that started this run, for `{{ trigger... }}`. */
+  trigger?: TriggerPayload;
   listeners: Set<(event: RunEvent) => void>;
   /** Set while an agent step is in flight, so stopping can kill the process it is waiting on. */
   agentKey: string | null;
@@ -185,9 +202,13 @@ interface StepOutcome {
  * Start a run. Returns the run immediately; it continues in the background.
  *
  * One at a time per workflow: two passes over the same graph would edit the same repository through
- * two agents at once, which is the thing this app exists not to do.
+ * two agents at once, which is the thing this app exists not to do. A webhook that arrives mid-run
+ * is refused with BUSY rather than queued — a queue is a scheduler, and this is not one.
  */
-export function startRun(workflow: Workflow): { run: Run } | { problem: string; code?: string } {
+export function startRun(
+  workflow: Workflow,
+  delivery?: { kind: TriggerKind; payload: TriggerPayload }
+): { run: Run } | { problem: string; code?: string } {
   if (runningRunId(workflow.id)) return { problem: 'This workflow is already running.', code: 'BUSY' };
 
   const run: Run = {
@@ -198,9 +219,17 @@ export function startRun(workflow: Workflow): { run: Run } | { problem: string; 
     status: 'running',
     startedAt: new Date().toISOString(),
     endedAt: null,
-    steps: []
+    steps: [],
+    startedBy: delivery?.kind ?? 'manual',
+    ...(delivery ? { triggerBody: clip(delivery.payload.body) } : {})
   };
-  const entry: Live = { run, listeners: new Set(), agentKey: null, stopping: false };
+  const entry: Live = {
+    run,
+    trigger: delivery?.payload,
+    listeners: new Set(),
+    agentKey: null,
+    stopping: false
+  };
   live.set(run.id, entry);
   void execute(workflow, entry);
   return { run };
@@ -208,7 +237,7 @@ export function startRun(workflow: Workflow): { run: Run } | { problem: string; 
 
 async function execute(workflow: Workflow, entry: Live): Promise<void> {
   const { run } = entry;
-  const context: RunContext = { steps: {} };
+  const context: RunContext = { steps: {}, trigger: entry.trigger };
   const byId = new Map(workflow.steps.map((step) => [step.id, step]));
   const queue = startStepIds(workflow.edges);
 

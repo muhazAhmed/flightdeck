@@ -26,6 +26,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': { target: 'http://127.0.0.1:5174', changeOrigin: true },
+      // Webhooks are delivered to Fastify, but the editor shows the dev origin's URL — so a
+      // delivery aimed at 5173 has to arrive at the same place as one aimed at 5174.
+      '/hooks': { target: 'http://127.0.0.1:5174', changeOrigin: true },
       // SSE must not be buffered by the proxy.
       '/ws': { target: 'ws://127.0.0.1:5174', ws: true }
     }

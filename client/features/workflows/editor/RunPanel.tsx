@@ -144,8 +144,19 @@ export function RunPanel({ run, error, starting, onStop, onClose, onSelectStep }
         {run ? (
           <p className="text-[13px] text-text-secondary">
             {STATUS_LABELS[run.status]}
+            {run.startedBy === 'webhook' ? <span className="ml-2 text-text-muted">from a webhook</span> : null}
             <span className="ml-2 tabular-nums text-text-muted">{elapsed(run.startedAt, run.endedAt, now)}</span>
           </p>
+        ) : null}
+        {/* What the delivery carried. Without it, debugging a template means guessing at a body
+            nobody kept. */}
+        {run?.triggerBody ? (
+          <details className="group">
+            <summary className="w-fit cursor-pointer text-[12px] text-text-muted hover:text-text-primary">Payload</summary>
+            <div className="pt-1.5">
+              <CodeBlock text={run.triggerBody} capped />
+            </div>
+          </details>
         ) : null}
         {starting && !run ? <p className="text-[13px] text-text-secondary">Starting…</p> : null}
         {error ? <ErrorBlock error={error} /> : null}

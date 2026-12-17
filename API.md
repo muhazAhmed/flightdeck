@@ -2,7 +2,7 @@
 
 Two protocols matter: the **agent stream** (what `claude` emits and how it reaches the
 browser) and the **HTTP/WS routes**. The route list is exactly what `server/index.ts` registers: projects,
-workflows, runs, chats, settings, tools, update, terminal, user. Everything about the agent stream below was
+workflows, runs, hooks, chats, settings, tools, update, terminal, user. Everything about the agent stream below was
 captured from a real run against Claude Code 2.1.233 — see
 [`docs/stream-sample.jsonl`](./docs/stream-sample.jsonl).
 
@@ -220,10 +220,12 @@ the trigger node.
 ### Runs
 
 Types are in `shared/runs.ts`. A run is `{id, workflowId, workflowName, version, status, startedAt, endedAt,
-steps: RunStep[], error?}`; each `RunStep` is `{stepId, name, kind, status, startedAt, endedAt, output, error?,
+steps: RunStep[], error?, startedBy?, triggerBody?}`; each `RunStep` is `{stepId, name, kind, status, startedAt, endedAt, output, error?,
 branchTaken?}`. `RunStatus` is `running | succeeded | failed | stopped`; `RunStepStatus` is
 `running | succeeded | failed | skipped`. Errors inside a run are `{message, detail?, code?}`, `detail` being the
-real stderr, HTTP body or exception text.
+real stderr, HTTP body or exception text. `startedBy` is `manual | webhook | schedule` and is optional: a run file
+written before webhooks existed has none. `triggerBody` is the webhook body as delivered, truncated to 20000
+characters, and is absent on a manual run. `RunSummary` carries `startedBy` too.
 
 `GET /api/workflows/:id/runs` -> `{runs: RunSummary[], runningId: string | null}` (newest first; a summary has no steps)
 `POST /api/workflows/:id/runs` -> `Run` (the new run, already `running`)
@@ -232,8 +234,9 @@ real stderr, HTTP body or exception text.
 `GET /api/workflows/:id/runs/:runId/stream` -> **SSE** of `RunEvent`
 
 Errors: 404 with a message and no `code` for a missing workflow or run, and for a stop on a run that is not
-going (`{"error":{"message":"That run is not going."}}`); 400 `BUSY` from
-`POST` when that workflow already has a run in flight (the message says so; `runningId` on the list names it).
+going (`{"error":{"message":"That run is not going."}}`); 409 `BUSY` from
+`POST` when that workflow already has a run in flight (the message says so; `runningId` on the list names it) —
+the same status a webhook delivery gets for the same refusal.
 
 The stream's events, framed like the chat stream (`data: <json>\n\n`):
 
@@ -254,6 +257,43 @@ mid-run changes nothing for that run.
 
 Stored at `~/.flightdeck/runs/<workflowId>/<runId>.json`; both ids are checked against a UUID pattern before
 they reach a path. The last 20 runs per workflow are kept.
+
+### Webhooks
+
+The only route group meant for a caller that is not the Flight Deck page: a service, a script or `curl`. Types for
+the trigger are in `shared/workflows.ts` (`WebhookTriggerConfig`, `normaliseHookPath`, `WEBHOOK_PREFIX`). The
+server is bound to `127.0.0.1`, so an outside service reaches it only through a tunnel you point at the port. The
+Vite dev server proxies `/hooks` to it.
+
+`POST /hooks/<path>` -> **202** `{ok: true, runId, workflowId, workflowName}`
+
+- **Path.** The stored path is a bare slug (lowercase letters, numbers, dash, underscore and slash, at most 80
+  characters). A workflow's trigger claims it with `config.path`; a pasted full URL or a leading `/hooks/` is
+  trimmed when matching.
+- **Body.** Any content type, read as text (1 MiB cap), then parsed if it is JSON or form-encoded. A form's
+  `payload` field holding JSON (GitHub's format) is unwrapped. A body that parses as neither is still passed whole.
+  The parsers are replaced for this route group only.
+- **Secret.** If the workflow's trigger has a secret, send it as the `X-Flight-Deck-Secret` header or `?secret=`
+  on the URL. It and the `authorization`, `cookie` and `proxy-authorization` headers are removed before any step
+  can read the delivery.
+- Steps read the delivery with `{{ trigger.body }}`, `{{ trigger.<field> }}`, `{{ trigger.headers.<name> }}` and
+  `{{ trigger.query.<name> }}`; see SPEC.md.
+
+Refusals use the usual error shape. Nothing is queued.
+
+| Status | `code` | When |
+|---|---|---|
+| 403 | `FORBIDDEN` | The request carries an `Origin` header. A page in any tab can reach localhost; a real sender sends none. `detail` quotes the origin. |
+| 404 | `NO_HOOK` | No workflow claims the path, or the path is not a valid slug. |
+| 409 | `AMBIGUOUS_HOOK` | Two or more workflows claim the path; `detail` names them. |
+| 401 | `UNAUTHORIZED` | The workflow has a secret and the delivery does not carry it, or carries the wrong one (`timingSafeEqual`). |
+| 409 | `BUSY` | That workflow is already running. Refused, not queued; a sender that retries gets through once the run ends. `POST /api/workflows/:id/runs` answers the same condition the same way. |
+| 405 | `METHOD_NOT_ALLOWED` | `GET` on any `/hooks/*` path. Deliberate: an `<img>` tag can send a GET, and nothing a page can send should start a run. `detail` says whether a workflow listens there. |
+
+A body over 1 MiB is refused by the body limit before the handler runs: **413** `FST_ERR_CTP_BODY_TOO_LARGE`,
+with Fastify's own message as the `detail`. This route group has an error handler that puts Fastify's failures
+into the same `{error:{message, detail, code}}` shape as everything else, because the thing reading them is a
+machine that will log whatever it gets.
 
 ### Chats
 

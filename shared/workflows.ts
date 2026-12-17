@@ -2,9 +2,8 @@
  * What a workflow is, as stored on disk, sent over the wire, and drawn on the canvas.
  *
  * A workflow is a graph the user draws: a trigger, then steps that call a project, an HTTP API or a
- * condition, wired together. This file describes the SHAPE. The editor builds and validates against
- * it; the runner, which is not built yet, will read the same thing. A declared step kind is not an
- * implemented one — nothing here executes.
+ * condition, wired together. This file describes the SHAPE; `server/workflowRun.ts` executes it and
+ * `shared/runs.ts` describes what came of it.
  *
  * One JSON file per workflow under the Flight Deck data directory. No database: this is one machine
  * and a handful of graphs, and a file is something the user can read, copy and version themselves.
@@ -28,6 +27,8 @@ export const WORKFLOW_LIMITS = {
   /** Prompts and note text. */
   text: 8000,
   url: 2000,
+  /** A webhook secret. Long enough for anything a generator produces, short enough to be a header. */
+  secret: 200,
   headers: 20,
   headerField: 500,
   /** How far from the origin a node may sit. Far enough to never notice; close enough to bound. */
@@ -49,9 +50,39 @@ export interface ManualTriggerConfig {
 }
 
 export interface WebhookTriggerConfig {
-  /** The path Flight Deck would listen on. Declared, not yet served. */
+  /**
+   * What comes after `/hooks/`. Stored as the bare slug — `ticket-opened`, not the whole URL — so
+   * the one thing a person has to get right is the part that identifies their workflow.
+   */
   path?: string;
+  /**
+   * Checked against the `X-Flight-Deck-Secret` header, or `?secret=`, on every delivery. Optional,
+   * because the port is bound to localhost; worth setting the moment a tunnel points at it.
+   */
   secret?: string;
+}
+
+/** Everything a webhook is served under, so the URL is built in one place. */
+export const WEBHOOK_PREFIX = '/hooks';
+
+/**
+ * The stored form of a webhook path, or null if it is not one.
+ *
+ * Shared because both halves need the same answer: the server matches a delivery against it, and
+ * the editor shows the URL it will be delivered to. Lowercase, no slashes at either end, no `..`,
+ * and a whole URL or a leading `/hooks/` is accepted and trimmed down — people paste back what
+ * they were shown, and refusing that teaches nothing.
+ */
+export function normaliseHookPath(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  let path = raw.trim().toLowerCase().replace(/^https?:\/\/[^/]+/, '');
+  path = path.replace(/^\/+/, '');
+  // The prefix is stripped before the trailing slash, so a pasted `/hooks/` with nothing after it
+  // is nothing, while a path somebody deliberately called `hooks` survives.
+  if (path.startsWith('hooks/')) path = path.slice('hooks/'.length);
+  path = path.replace(/\/+$/, '');
+  if (!path || path.includes('//') || path.includes('..')) return null;
+  return /^[a-z0-9][a-z0-9/_-]{0,79}$/.test(path) ? path : null;
 }
 
 export interface ScheduleTriggerConfig {

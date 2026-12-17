@@ -8,7 +8,7 @@
  * A run is also a file — `~/.flightdeck/runs/<workflowId>/<runId>.json` — for the same reason a
  * workflow is: the user can read it, copy it, and lose one of them without losing the rest.
  */
-import type { BranchOutput, StepKind } from './workflows.js';
+import type { BranchOutput, StepKind, TriggerKind } from './workflows.js';
 
 /** Bumped when a stored run's shape changes in a way a reader must notice. */
 export const RUN_VERSION = 1;
@@ -63,6 +63,13 @@ export interface Run {
   steps: RunStep[];
   /** Why the whole run failed, when no single step is to blame — an unwired trigger, say. */
   error?: RunError;
+  /**
+   * What started it. Optional because runs recorded before webhooks were served have no such
+   * field, and a missing one means what it looked like at the time: somebody pressed Run.
+   */
+  startedBy?: TriggerKind;
+  /** The webhook body, as delivered. Absent on a manual run. Truncated to `RUN_LIMITS.output`. */
+  triggerBody?: string;
 }
 
 /** Enough to draw a row in a run list without reading every step's output. */
@@ -74,6 +81,7 @@ export interface RunSummary {
   startedAt: string;
   endedAt: string | null;
   stepCount: number;
+  startedBy?: TriggerKind;
 }
 
 export function summariseRun(run: Run): RunSummary {
@@ -84,7 +92,8 @@ export function summariseRun(run: Run): RunSummary {
     status: run.status,
     startedAt: run.startedAt,
     endedAt: run.endedAt,
-    stepCount: run.steps.length
+    stepCount: run.steps.length,
+    startedBy: run.startedBy
   };
 }
 

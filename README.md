@@ -128,8 +128,9 @@ browser (React) ──SSE──►  Fastify  ──spawn──►  claude   (cwd
                 ──fetch─►          ──────────►  ~/.flightdeck/{state.json, workflows/*.json}
 ```
 
-The server exposes eight route groups: projects, workflows, chats, settings, tools, update, terminal, user
-(see [API.md](./API.md)). The chat is one `claude` session; its `stream-json` output is translated server-side
+The server exposes ten route groups: projects, workflows, runs, hooks, chats, settings, tools, update,
+terminal, user (see [API.md](./API.md)). All but `hooks` live under `/api` and are called by the page itself;
+`hooks` is the webhook doorway an outside sender posts to. The chat is one `claude` session; its `stream-json` output is translated server-side
 into a small event set — a pure function over lines, tested against a captured real run — and pushed to the
 browser over SSE, where prose streams inline and every tool call is a collapsible card. The terminal is a
 WebSocket to a `node-pty` shell.

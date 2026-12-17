@@ -82,10 +82,13 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
     return statuses;
   }, [run.run]);
 
-  // Watching a run means watching the canvas, so the panel opens itself when one is already going.
+  // Watching a run means watching the canvas, so the panel opens itself when one is already going —
+  // and when a webhook started one, because a delivery nobody on this page asked for is exactly the
+  // thing you want to be shown rather than left to find. A later delivery is a new run id, so
+  // closing the panel holds until the next one.
   useEffect(() => {
-    if (run.running) setShowRun(true);
-  }, [run.running]);
+    if (run.running || run.run?.startedBy === 'webhook') setShowRun(true);
+  }, [run.running, run.run?.id, run.run?.startedBy]);
 
   /**
    * Where a new step lands: a fresh column to the right of whatever is furthest right, so a graph

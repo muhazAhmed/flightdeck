@@ -1040,8 +1040,9 @@ refusing one would need rules the user cannot see). Detecting one statically can
 one that does not, so the run counts steps and stops at 200 (`RUN_LIMITS.steps`) with a message that says so.
 It is a number the user can be told, where an undetected cycle is a hang.
 
-**Triggers.** Only the Run button starts a run. `webhook` and `schedule` triggers are still recorded and never
-fire: nothing serves a webhook and nothing watches a clock, and adding either would need its own decision.
+**Triggers.** At the time of the runner, only the Run button started a run. Webhooks have since been built
+(see "Webhook triggers" below). A `schedule` trigger is still recorded and never fires: nothing watches a clock,
+and adding that would need its own decision.
 
 **The git step is read and stage only.** `status`, `diff` and `stage-all`, through `server/git-exec.ts`, with the
 folder resolved server-side from a project id (CLAUDE.md rule 5). It does not commit, push or switch branches.
@@ -1051,3 +1052,50 @@ open: nothing here is a step toward a push.
 **Cost accepted.** No parallel steps, no retries, no resume after a server restart (a run in flight when the
 server dies is lost, and its file keeps saying `running`), and a failed run cannot be continued from the failed
 step.
+
+
+## Webhook triggers
+
+**What was decided.** `POST /hooks/<path>` starts a run of the workflow whose webhook trigger claims the path
+(`server/routes/hooks.ts`). It is the one route on this server meant for a caller that is not the Flight Deck page,
+so it has a longer doorway than the rest. The choices below are the ones someone will want to reverse later.
+
+**No enable switch; the path field is the switch.** A trigger with a valid path is live, and one with an empty path
+listens to nothing. A second control would be a second place for the state to disagree with the URL the inspector
+shows. The cost: saving a path is enough to expose it, which is why the inspector says so beside the secret.
+
+**A delivery during a run is refused, not queued.** The answer is 409 `BUSY`, the same one-run-per-workflow rule
+the Run button has. A queue would hold deliveries, decide their order and decide what happens when the server
+restarts; that is a scheduler, and CLAUDE.md says Flight Deck does not build one. A sender that retries gets
+through once the run ends. The cost: a sender that does not retry loses the delivery, and nothing records that it
+arrived.
+
+**Any request carrying an `Origin` header is refused (403).** The server is on localhost, and localhost is reachable
+from every tab the user has open, so a page could post a form to it and start an agent in a repository. A
+real sender (GitHub, a CI job, `curl`, a tunnel) sends no `Origin`; a browser always does on a cross-site POST.
+This is cheaper and stricter than an allow-list. The cost: a webhook can never be tested from a page's own
+JavaScript.
+
+**POST only.** A GET answers 405 with a sentence saying so, and never starts a run, because an `<img>` tag on any
+page can send a GET. The 405 beats a 404 that would look like a typo in the path.
+
+**The secret is optional.** The port is bound to `127.0.0.1`, so out of the box only this machine can reach it, and
+forcing a secret on every trigger would make the local case worse for nothing. The moment a tunnel points at the
+port, the secret stops being optional: the inspector says so, and has a Generate button. It is checked with
+`timingSafeEqual`, accepted as a header or `?secret=`, and stripped (with `authorization`, `cookie` and
+`proxy-authorization`) before any step can read the delivery, so a template cannot echo it into an API call.
+
+**The body is read as text, then parsed.** The sender chooses the content type, and GitHub sends form-encoded by
+default; Fastify's JSON parser would reject some deliveries before a workflow saw them. The catch-all parser is
+registered inside the hooks plugin so it affects nothing else. The cost: a body that is neither JSON nor a form is
+available only whole, as `{{ trigger.body }}`.
+
+**A 3-second poll, not a second stream, for runs the page did not start.** The open editor asks
+`GET /api/workflows/:id/runs` every 3 seconds and follows a run it finds. A stream for runs that do not exist yet
+would need a channel per workflow and reconnect logic for one machine and one person. The cost: a webhook run can
+appear up to 3 seconds late, and a run that starts and ends between two polls is shown from its file instead of
+streamed.
+
+**Still not built.** Schedule triggers firing, parallel steps, retries, resuming a run after a server restart, a
+delivery queue and a log of webhook deliveries. Reaching the endpoint from the internet means pointing a tunnel
+at the port; Flight Deck does not open one.

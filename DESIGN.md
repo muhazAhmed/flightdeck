@@ -227,6 +227,28 @@ A run adds no token.
   marks, and they carry a shape as well, so nothing relies on hue. Running uses `--text-secondary` and skipped `--text-muted`.
   A `stopped` run is not a failure and uses neither. Green and red remain semantic.
 
+### Trigger inspector: webhook
+
+A webhook trigger's inspector adds no token. Top to bottom:
+
+- **Path** field, mono, with a hint: `--text-muted` "Served under /hooks/" when valid, `--danger` text when the
+  value is not a valid slug, `--warn` text "Nothing listens until this has a path" when empty.
+- **POST to**: the full URL in a copy block (mono, `--surface-2`, `--text-secondary`, a copy button on the right),
+  shown once the path is valid.
+- **Secret (optional)**: a password field with a Generate button beneath it. The hint changes with state: how to
+  send the secret once one is set, a plain warning to set one before pointing a tunnel at the port when it is empty.
+- **Try it**: a `curl -X POST` in the same copy block, with the `X-Flight-Deck-Secret` header included when a secret
+  is set.
+- Two notes in the inspector's note style: how templates read the body, and that Flight Deck listens on this
+  machine only and refuses, rather than queues, a delivery that arrives mid-run.
+
+There is no enable switch; the URL is live whenever the path is valid.
+
+The run panel's status line gains a muted "from a webhook" (`--text-muted`) after the status when the run's
+`startedBy` is `webhook`. Below it, a **Payload** disclosure (a native `<details>`; summary in `--text-muted`,
+12px) holds the delivered body in a capped code block. It is absent when the run has no `triggerBody`. Neither
+uses colour for meaning.
+
 ## Shared UI primitives
 
 `client/shared/ui/`, six files, ours (no component library):

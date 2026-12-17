@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Run, RunEvent, RunStep } from '@shared/runs';
 import { runsApi } from '../runsApi';
 
+/** How often an open editor asks whether a webhook started this workflow behind its back. */
+const WATCH_MS = 3000;
+
 export interface RunState {
   run: Run | null;
   /** Set when the run could not be started, or the stream broke. Never a summary of either. */
@@ -27,6 +30,11 @@ export function useWorkflowRun(workflowId: string) {
   const queue = useRef<RunEvent[]>([]);
   const frame = useRef<number | null>(null);
   const controller = useRef<AbortController | null>(null);
+  /** The run this editor is already following, so the watcher below never attaches to it twice. */
+  const following = useRef<string | null>(null);
+  /** What is on screen, so the watcher can tell a new run from the one already being shown. */
+  const shown = useRef<string | null>(null);
+  shown.current = state.run?.id ?? null;
 
   const applyQueued = useCallback(() => {
     frame.current = null;
@@ -49,6 +57,7 @@ export function useWorkflowRun(workflowId: string) {
       controller.current?.abort();
       const abort = new AbortController();
       controller.current = abort;
+      following.current = runId;
       try {
         const response = await fetch(runsApi.streamUrl(workflowId, runId), { signal: abort.signal });
         if (!response.ok || !response.body) {
@@ -94,28 +103,42 @@ export function useWorkflowRun(workflowId: string) {
     [workflowId, enqueue]
   );
 
-  /** Attach to whatever this workflow was already doing, so reopening the editor is not amnesia. */
+  /**
+   * Attach to whatever this workflow is doing — now, and every few seconds after.
+   *
+   * Reopening the editor mid-run is not amnesia, and neither is a webhook: a delivery starts a run
+   * nothing on this page asked for, and an editor that only looked once would sit there showing the
+   * canvas while the graph on it ran. One small list request on a timer is the whole mechanism; a
+   * second stream to subscribe to runs that do not exist yet would be more machinery than this is
+   * worth on one machine.
+   */
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const check = async () => {
       try {
         const { runs, runningId } = await runsApi.list(workflowId);
         if (cancelled) return;
-        if (runningId) {
+        if (runningId && following.current !== runningId) {
           void follow(runningId);
-          return;
+        } else if (!runningId && runs[0] && runs[0].id !== shown.current) {
+          // A run that began and ended between two of these — a webhook over a graph of fast steps
+          // — is never streamed to anyone. It is still the last thing this workflow did.
+          const run = await runsApi.read(workflowId, runs[0].id);
+          if (!cancelled) setState((previous) => ({ ...previous, run }));
         }
-        const last = runs[0];
-        if (!last) return;
-        const run = await runsApi.read(workflowId, last.id);
-        if (!cancelled) setState((previous) => ({ ...previous, run }));
       } catch {
         // No history is not a failure worth putting on screen; starting a run will say so if the
         // server is really unreachable.
       }
-    })();
+      if (!cancelled) timer = setTimeout(() => void check(), WATCH_MS);
+    };
+
+    void check();
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
     };
   }, [workflowId, follow]);
 

@@ -8,7 +8,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { RunEvent } from '@shared/runs.js';
 import * as workflows from '../workflows.js';
 import * as runner from '../workflowRun.js';
-import { badRequest, notFound } from '../errors.js';
+import { badRequest, conflict, notFound } from '../errors.js';
 
 /** Server-sent events, framed by hand for the same reason as the chat stream: three lines, and the
  *  flush behaviour stays where someone can see it. */
@@ -34,7 +34,13 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
     const workflow = workflows.read(req.params.id);
     if (!workflow) return notFound(reply, 'No such workflow.');
     const started = runner.startRun(workflow);
-    if ('problem' in started) return badRequest(reply, started.problem, started.code);
+    // Already running is a conflict, not a bad request: the same answer a webhook delivery gets,
+    // because it is the same refusal.
+    if ('problem' in started) {
+      return started.code === 'BUSY'
+        ? conflict(reply, started.problem, started.code)
+        : badRequest(reply, started.problem, started.code);
+    }
     return started.run;
   });
 

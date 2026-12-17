@@ -14,8 +14,11 @@ Five pages behind one sidebar: **Workflows** (the landing page), **Projects**, *
 **Settings**.
 
 Be exact about how far it has got. A workflow is a graph stored as one JSON file. The Workflows page lists,
-creates and deletes them. **The node editor and the runner are not built yet** — there is no canvas and
-nothing executes a workflow. Do not write code, comments or docs that assume either exists.
+creates and deletes them; the canvas editor draws them; the runner executes one pass, one step at a time, and
+writes the result to `~/.flightdeck/runs/`. A run starts from the Run button or from a webhook delivery to
+`POST /hooks/<path>`. **Schedule triggers are not built** — nothing watches the clock, so a schedule trigger
+only runs when someone presses Run. There is also no delivery queue, no retry, and a run does not survive
+restarting the server. Do not write code, comments or docs that assume any of those exist.
 
 ## Stack
 
@@ -70,8 +73,10 @@ nothing executes a workflow. Do not write code, comments or docs that assume eit
   - `client/app/` shell and sidebar · `client/features/{workflows,projects,chat,terminal,settings,tools,updates}/`
     one folder per page or concern · `client/shared/ui/` the six primitives (Button, IconButton, ConfirmDialog,
     EmptyState, Skeleton, PageHeader) · `client/hooks/`, `client/lib/`, `client/store/`, `client/styles/`
-  - `server/routes/` one file per route group: `projects`, `workflows`, `chats`, `settings`, `tools`, `update`,
-    `terminal`, `user`. Wired in `server/index.ts`; nothing else is registered.
+  - `server/routes/` one file per route group: `projects`, `workflows`, `runs`, `hooks`, `chats`, `settings`,
+    `tools`, `update`, `terminal`, `user`. Wired in `server/index.ts`; nothing else is registered. `hooks` is the
+    only one meant for a caller that is not the Flight Deck page, and the only one under `/hooks` rather than
+    `/api`.
 - **Spawning lives in two files.** Anything that starts the `claude` CLI is in `server/agent.ts`; anything that
   starts a shell is in `server/pty.ts`. (`server/git-exec.ts`, `server/tools.ts` and `server/update.ts` spawn
   `git`/`gh` for short reads; they never start an agent or a shell.)
@@ -118,7 +123,7 @@ project repos — those are live client work.
   workflow runner is built, a step that needs an agent hands it to one session and waits — it does not become
   a scheduler.
 - Do not put a database behind workflows. They are files on purpose (DECISIONS.md).
-- Do not describe the workflow editor or runner as existing until they do.
+- Do not describe a schedule trigger, a delivery queue, a retry or a resumed run as existing until they do.
 - Do not run experiments against the user's real project repos while developing Flight
   Deck itself. Create a scratch repo.
 

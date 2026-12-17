@@ -15,6 +15,8 @@ import {
   BRANCH_OUTPUTS,
   TRIGGER_ID,
   WORKFLOW_LIMITS,
+  normaliseHookPath,
+  type WebhookTriggerConfig,
   type BranchOutput,
   type StepKind,
   type TriggerKind,
@@ -58,6 +60,21 @@ export function triggerProblem(value: unknown): string | null {
   if (value.name !== undefined) {
     if (typeof value.name !== 'string' || value.name.length > WORKFLOW_LIMITS.stepName) {
       return `A trigger name can be at most ${WORKFLOW_LIMITS.stepName} characters.`;
+    }
+  }
+  // A webhook path becomes a URL this server answers on, so it is checked here as well as in the
+  // editor: an empty one is a workflow still being written, but a malformed one would be a route
+  // nothing could ever reach.
+  if (value.kind === 'webhook') {
+    const config = value.config as WebhookTriggerConfig;
+    if (config.path !== undefined && typeof config.path !== 'string') return 'A webhook path must be text.';
+    if (config.path?.trim() && !normaliseHookPath(config.path)) {
+      return 'A webhook path can hold letters, numbers, dashes, underscores and slashes, and must be at most 80 characters.';
+    }
+    if (config.secret !== undefined) {
+      if (typeof config.secret !== 'string' || config.secret.length > WORKFLOW_LIMITS.secret) {
+        return `A webhook secret can be at most ${WORKFLOW_LIMITS.secret} characters.`;
+      }
     }
   }
   return positionProblem(value.position, 'The trigger');

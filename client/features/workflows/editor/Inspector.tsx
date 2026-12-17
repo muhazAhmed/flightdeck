@@ -6,7 +6,9 @@ import {
   STEP_LABELS,
   TRIGGER_ID,
   UNARY_COMPARATORS,
+  WEBHOOK_PREFIX,
   WORKFLOW_LIMITS,
+  normaliseHookPath,
   type Comparator,
   type GitOperation,
   type HttpHeader,
@@ -17,7 +19,7 @@ import {
 } from '@shared/workflows';
 import type { Graph, GraphWarning } from './graph';
 import type { Selection } from './useWorkflowEditor';
-import { Note, SelectField, TextArea, TextField } from './fields';
+import { FieldLabel, Note, SelectField, TextArea, TextField } from './fields';
 
 export interface InspectorProps {
   selection: Selection;
@@ -335,23 +337,145 @@ function TriggerForm({ trigger, onChange }: { trigger: WorkflowTrigger; onChange
         <TextArea label="Note (optional)" value={config.note ?? ''} maxLength={WORKFLOW_LIMITS.description} minRows={2} onChange={(v) => setConfig({ note: v })} />
       ) : null}
       {trigger.kind === 'webhook' ? (
-        <>
-          <TextField label="Path" value={config.path ?? ''} mono placeholder="/hooks/ticket-opened" onChange={(v) => setConfig({ path: v })} />
-          <TextField label="Secret" type="password" value={config.secret ?? ''} mono onChange={(v) => setConfig({ secret: v })} />
-        </>
+        <WebhookFields path={config.path ?? ''} secret={config.secret ?? ''} onChange={setConfig} />
       ) : null}
       {trigger.kind === 'schedule' ? (
-        <TextField label="Cron expression" value={config.cron ?? ''} mono placeholder="0 9 * * 1-5" onChange={(v) => setConfig({ cron: v })} />
+        <>
+          <TextField label="Cron expression" value={config.cron ?? ''} mono placeholder="0 9 * * 1-5" onChange={(v) => setConfig({ cron: v })} />
+          <Note>
+            Recorded, not watched: nothing checks the clock yet, so a schedule fires only when you press Run. A webhook
+            trigger does fire on its own.
+          </Note>
+        </>
       ) : null}
-      {trigger.kind === 'manual' ? null : (
-        <Note>
-          Recorded, not active: webhooks are not served and schedules are not watched, so nothing here fires on its
-          own. Run it with the Run button.
-        </Note>
-      )}
       <Note>The trigger is where every workflow starts, so it cannot be deleted.</Note>
     </>
   );
+}
+
+/**
+ * The webhook trigger's fields, plus the two things a person actually needs from this panel: the
+ * URL to give the other service, and a command that proves it works.
+ *
+ * There is no enable switch. The URL is live as soon as the path is valid, because a switch that
+ * can be off is one more reason for a delivery to vanish silently, and the path field is already
+ * the on/off control — empty means nothing listens.
+ */
+function WebhookFields({
+  path,
+  secret,
+  onChange
+}: {
+  path: string;
+  secret: string;
+  onChange: (patch: Record<string, string>) => void;
+}) {
+  const stored = normaliseHookPath(path);
+  const url = stored ? `${window.location.origin}${WEBHOOK_PREFIX}/${stored}` : '';
+  const curl = url
+    ? [
+        `curl -X POST ${url}`,
+        ...(secret.trim() ? [`  -H "X-Flight-Deck-Secret: ${secret.trim()}"` ] : []),
+        '  -H "Content-Type: application/json"',
+        `  -d '{"ticket":{"id":42,"title":"Login is broken"}}'`
+      ].join(' \\\n')
+    : '';
+
+  return (
+    <>
+      <TextField
+        label="Path"
+        value={path}
+        mono
+        placeholder="ticket-opened"
+        maxLength={120}
+        onChange={(v) => onChange({ path: v })}
+        hint={
+          path.trim() && !stored ? (
+            <span className="text-danger">
+              Letters, numbers, dashes, underscores and slashes only — nothing listens until this is one of those.
+            </span>
+          ) : stored ? (
+            <>Served under <code className="font-mono">{WEBHOOK_PREFIX}/</code>.</>
+          ) : (
+            <span className="text-warn">Nothing listens until this has a path.</span>
+          )
+        }
+      />
+      {url ? (
+        <div className="flex flex-col gap-1">
+          <FieldLabel htmlFor="webhook-url">POST to</FieldLabel>
+          <CopyBlock id="webhook-url" text={url} />
+        </div>
+      ) : null}
+      <div className="flex flex-col gap-1">
+        <TextField
+          label="Secret (optional)"
+          type="password"
+          value={secret}
+          mono
+          maxLength={WORKFLOW_LIMITS.secret}
+          onChange={(v) => onChange({ secret: v })}
+          hint={
+            secret.trim()
+              ? <>Sent as <code className="font-mono">X-Flight-Deck-Secret</code>, or <code className="font-mono">?secret=</code> on the URL. A delivery without it is refused.</>
+              : 'Anything that can reach this machine can start this run. Set one before you point a tunnel at it.'
+          }
+        />
+        <button
+          type="button"
+          onClick={() => onChange({ secret: newSecret() })}
+          className="w-fit rounded-control border border-border-default px-2.5 py-1 text-[12px] font-medium text-text-secondary hover:bg-surface-2 hover:text-text-primary"
+        >
+          Generate
+        </button>
+      </div>
+      {curl ? (
+        <div className="flex flex-col gap-1">
+          <FieldLabel htmlFor="webhook-curl">Try it</FieldLabel>
+          <CopyBlock id="webhook-curl" text={curl} />
+        </div>
+      ) : null}
+      <Note>
+        The body is available to every step: <code className="font-mono">{'{{ trigger.body }}'}</code> for the whole
+        thing, or <code className="font-mono">{'{{ trigger.ticket.title }}'}</code> for one field of it when it is
+        JSON or a form. Headers read as <code className="font-mono">{'{{ trigger.headers.x-event }}'}</code>.
+      </Note>
+      <Note>
+        Flight Deck listens on this machine only. A service on the internet reaches it through a tunnel you point at
+        this port — and that is the moment the secret stops being optional. A delivery that arrives while this
+        workflow is already running is refused rather than queued.
+      </Note>
+    </>
+  );
+}
+
+/** A value the user has to take somewhere else, with the one button that gets it there. */
+function CopyBlock({ id, text }: { id: string; text: string }) {
+  return (
+    <div className="group relative">
+      <pre
+        id={id}
+        className="w-full whitespace-pre-wrap break-all rounded-control bg-surface-2 px-2 py-1.5 pr-14 font-mono text-[12px] leading-snug text-text-secondary"
+      >
+        {text}
+      </pre>
+      <button
+        type="button"
+        onClick={() => void navigator.clipboard.writeText(text)}
+        className="absolute top-1 right-1 rounded-control border border-border-subtle bg-surface-1 px-1.5 py-0.5 text-[11px] text-text-muted hover:text-text-primary"
+      >
+        Copy
+      </button>
+    </div>
+  );
+}
+
+/** 32 hex characters from the browser's own CSPRNG. Long enough that guessing is not a plan. */
+function newSecret(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function EdgeSummary({ graph, edgeId, onDelete }: { graph: Graph; edgeId: string; onDelete: () => void }) {

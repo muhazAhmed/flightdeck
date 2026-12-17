@@ -9,8 +9,9 @@ Not deployed. Not multi-user. No auth. Runs on `localhost` on one machine.
 built. A workflow is a graph stored as a JSON file, and the Workflows page can list, create and delete
 them, and opening one shows a node editor (a canvas) that edits and autosaves the graph. **The runner is
 built:** a Run button executes a workflow, one step at a time, and the run is kept as a file. Only that button
-starts anything: webhook and schedule triggers are recorded but never fire, steps do not run in parallel, and a
-run does not survive a server restart.
+starts anything but a webhook delivery: a webhook trigger fires a run when something POSTs to `/hooks/<path>`,
+a schedule trigger is recorded but never fires, steps do not run in parallel, and a run does not survive a
+server restart.
 
 ---
 
@@ -212,6 +213,7 @@ workflow kept and older ones deleted when a run finishes. Shape in `shared/runs.
 {
   "id": "<uuid>", "workflowId": "<uuid>", "workflowName": "...", "version": 1,
   "status": "succeeded", "startedAt": "...", "endedAt": "...",
+  "startedBy": "webhook", "triggerBody": "{\"ticket\":{\"title\":\"...\"}}",
   "steps": [
     { "stepId": "...", "name": "...", "kind": "agent", "status": "succeeded",
       "startedAt": "...", "endedAt": "...", "output": "...", "branchTaken": "true" }
@@ -220,11 +222,14 @@ workflow kept and older ones deleted when a run finishes. Shape in `shared/runs.
 ```
 
 A step's name and the workflow's name are copied in when the run starts, so a finished run still reads
-sensibly after either is edited or deleted. Output is truncated to 20000 characters a step.
+sensibly after either is edited or deleted. Output is truncated to 20000 characters a step. `startedBy`
+(`manual` | `webhook` | `schedule`) is optional: a run file written before webhooks existed has none, and a
+missing one means somebody pressed Run. `triggerBody` is the webhook body as delivered, truncated to the same
+limit, and is absent on a manual run.
 
 Two server modules do the work. `server/runLogic.ts` is pure: `fillTemplate` (`{{ steps.<name>.output }}` and
 `.status`; names are matched with case and spaces, dashes and underscores ignored; an unknown name fills in as
-empty text), `evaluateBranch` and `compare`, `nextStepIds` and `startStepIds` (which edges to follow), and
+empty text; `{{ trigger... }}` reads the delivery, see Webhooks below), `evaluateBranch` and `compare`, `nextStepIds` and `startStepIds` (which edges to follow), and
 `resolvePath` / `normaliseKey`. `server/workflowRun.ts` is the executor and the in-memory registry of live
 runs. It walks the graph from the trigger depth first, one step at a time, and follows only the side of a branch
 that was chosen. A `note` is `skipped`. A failed step ends the run as `failed`. A person can stop a run
@@ -241,12 +246,39 @@ that was chosen. A `note` is `skipped`. A failed step ends the run as `failed`. 
 The run stream is a subscription: a closed tab does not abort the run, unlike the chat stream. Server shutdown
 stops every run. Routes are in `server/routes/runs.ts`; see API.md.
 
+### Webhooks
+
+`server/routes/hooks.ts` is the tenth route group and the only one meant for a caller that is not the Flight Deck
+page. `POST /hooks/<path>` finds the one workflow whose webhook trigger claims the path
+(`normaliseHookPath` in `shared/workflows.ts` is the single definition of a valid path, used by the server to
+match and by the editor to show the URL) and calls `startRun` with `{kind: 'webhook', payload}`. The route
+refuses before anything runs: any request with an `Origin` header, an unknown or ambiguous path, a missing secret
+when the workflow has one (compared with `timingSafeEqual`), and a workflow that is already running. Nothing is
+queued. The server stays bound to `127.0.0.1`; the Vite dev server proxies `/hooks` to port 5174 so the URL the
+editor shows works in development.
+
+**Content types.** The route plugin removes Fastify's content type parsers and installs one catch-all that reads
+the body as a string (1 MiB). Parsers are encapsulated per plugin, so this affects `/hooks/*` and nothing else.
+The text is parsed afterwards if the content type says JSON or form-encoded, or the body starts with `{` or `[`;
+for a form, a `payload` field holding JSON (GitHub's format) is unwrapped. A body that is neither stays available
+only as raw text.
+
+**Where trigger data enters.** The route builds a `TriggerPayload` (`body`, `json`, `headers`, `query`;
+`server/runLogic.ts`) with `x-flight-deck-secret`, `authorization`, `cookie`, `proxy-authorization` and `?secret=`
+removed, and it becomes `RunContext.trigger`. `resolveTrigger` reads it for `{{ trigger... }}`: no path or `body`
+is the raw body, `headers.<name>` and `query.<name>` read those maps, and any other first part is a field of the
+parsed body (a numeric part indexes an array). Anything unknown is empty text. A manual run has no payload.
+
+An open editor learns about a run it did not start by polling `GET /api/workflows/:id/runs` every 3 seconds
+(`useWorkflowRun.ts`), then following the run stream as for any other run.
+
 ---
 
 ## API surface
 
-Nine route groups, registered in `server/index.ts` and nothing else: **projects** (with `/api/fs/browse`),
-**workflows**, **runs**, **chats**, **settings**, **tools**, **update**, **terminal**, **user**. Contracts are in
+Ten route groups, registered in `server/index.ts` and nothing else: **projects** (with `/api/fs/browse`),
+**workflows**, **runs**, **hooks** (`/hooks/*`, for outside callers), **chats**, **settings**, **tools**,
+**update**, **terminal**, **user**. Contracts are in
 [API.md](./API.md).
 
 ---
@@ -268,5 +300,6 @@ Nine route groups, registered in `server/index.ts` and nothing else: **projects*
 
 ## Not built (and not promised)
 
-- Triggers that fire (webhook, schedule), parallel steps, retries, and resuming a run after a server restart.
+- Schedule triggers that fire (nothing watches the clock), parallel steps, retries, resuming a run after a server
+  restart, a queue for deliveries that arrive mid-run, and a log of webhook deliveries.
 - Anything that makes a workflow's outputs reach GitHub or a ticket tracker (see the open question above).

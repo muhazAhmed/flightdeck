@@ -104,3 +104,51 @@ test('a branch takes only the side it chose, and everything else takes all of it
   assert.deepEqual(nextStepIds(edges, 'a'), ['b', 'e'], 'fan-out keeps the order the edges were drawn in');
   assert.deepEqual(nextStepIds(edges, 'c'), []);
 });
+
+function withDelivery(json: unknown, body?: string): RunContext {
+  return {
+    steps: {},
+    trigger: {
+      body: body ?? JSON.stringify(json),
+      json,
+      headers: { 'content-type': 'application/json', 'x-event': 'ticket.opened' },
+      query: { source: 'portal' }
+    }
+  };
+}
+
+test('a webhook body is readable whole and field by field', () => {
+  const context = withDelivery({ ticket: { id: 42, title: 'Login is broken' }, tags: ['bug', 'urgent'] });
+  assert.equal(fillTemplate('{{ trigger.body }}', context), context.trigger?.body);
+  assert.equal(fillTemplate('{{ trigger }}', context), context.trigger?.body);
+  assert.equal(fillTemplate('{{ trigger.ticket.title }}', context), 'Login is broken');
+  assert.equal(
+    fillTemplate('{{ trigger.body.ticket.title }}', context),
+    'Login is broken',
+    'the long form reads the same field as the short one'
+  );
+  assert.equal(fillTemplate('{{ trigger.ticket.id }}', context), '42', 'a number arrives as text');
+  assert.equal(fillTemplate('{{ trigger.tags.0 }}', context), 'bug');
+  assert.equal(fillTemplate('{{ trigger.ticket }}', context), '{"id":42,"title":"Login is broken"}');
+});
+
+test('a webhook carries its headers and query, and nothing it did not send', () => {
+  const context = withDelivery({ ok: true });
+  assert.equal(fillTemplate('{{ trigger.headers.x-event }}', context), 'ticket.opened');
+  assert.equal(fillTemplate('{{ trigger.headers.X-Event }}', context), 'ticket.opened', 'header names ignore case');
+  assert.equal(fillTemplate('{{ trigger.query.source }}', context), 'portal');
+  assert.equal(fillTemplate('{{ trigger.headers.x-nothing }}', context), '');
+  assert.equal(fillTemplate('{{ trigger.ticket.title }}', context), '');
+});
+
+test('a manual run leaves every trigger template empty rather than failing', () => {
+  const context: RunContext = { steps: {} };
+  assert.equal(fillTemplate('Ticket {{ trigger.ticket.id }}', context), 'Ticket ');
+  assert.equal(fillTemplate('{{ trigger.body }}', context), '');
+});
+
+test('a body that is not JSON is still available whole', () => {
+  const context = withDelivery(undefined, 'deploy finished');
+  assert.equal(fillTemplate('{{ trigger.body }}', context), 'deploy finished');
+  assert.equal(fillTemplate('{{ trigger.anything }}', context), '');
+});
