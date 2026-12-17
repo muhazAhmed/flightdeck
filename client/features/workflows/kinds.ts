@@ -32,7 +32,9 @@ export const KIND_STYLE: Record<StepKind, { icon: KindIcon; tile: string; ink: s
  * The label is always shown with the icon — a chip has to read in grayscale.
  */
 export const TRIGGER_STYLE: Record<TriggerKind, { icon: LucideIcon; label: string; tile: string }> = {
-  manual: { icon: MousePointerClick, label: 'Manual', tile: 'bg-kind-note-fill text-kind-note' },
+  // Manual takes the accent rather than a hue of its own: pressing Run is the accent action, and
+  // the most common trigger reading as the app's own colour is what keeps a list from going grey.
+  manual: { icon: MousePointerClick, label: 'Manual', tile: 'bg-accent-subtle text-accent-bright' },
   webhook: { icon: Globe, label: 'Webhook', tile: 'bg-kind-http-fill text-kind-http' },
   schedule: { icon: Clock, label: 'Schedule', tile: 'bg-kind-branch-fill text-kind-branch' }
 };

@@ -35,8 +35,10 @@ export function TriggerNode({ trigger, selected, onBodyPointerDown, onPortPointe
         height: TRIGGER_SIZE.height
       }}
     >
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-control bg-accent text-accent-fg">
-        <Play className="h-3.5 w-3.5" aria-hidden />
+      {/* The trigger is the one filled tile on the canvas, and it takes the gradient the Run button
+          takes: both are "this is where a run starts", said twice in the same voice. */}
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-control bg-accent bg-[image:var(--accent-gradient)] text-accent-fg shadow-accent">
+        <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
       </div>
       {/* A named trigger says what it is above how it starts; an unnamed one keeps the old reading. */}
       <div className="min-w-0">

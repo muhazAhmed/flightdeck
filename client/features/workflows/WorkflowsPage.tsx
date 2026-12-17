@@ -79,7 +79,15 @@ export function WorkflowsPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative isolate flex min-h-0 flex-1 flex-col">
+      {/* The same wash the sidebar and the canvas use, pooled in the top-right corner. It gives a
+          page that is mostly empty space a direction, and it is the only thing on the Workflows
+          page carrying the accent that is not also a control. */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[420px] bg-[radial-gradient(70%_100%_at_85%_0%,var(--wash)_0%,transparent_70%)]"
+      />
+
       <PageHeader title="Workflows" subtitle="Graphs you draw once and run on your own repositories.">
         {/* Search and the layout toggle sit on the title's line, where the eye already is when it
             arrives; the chips go below because they are a reading of the list, not a control of
@@ -274,12 +282,20 @@ function WorkflowCard({
   return (
     <li
       className={cn(
-        'group relative rounded-card border border-border-subtle bg-surface-1 shadow-card transition-[box-shadow,border-color] duration-(--duration-fast) hover:border-border hover:shadow-raise focus-within:border-accent-bright',
+        // Pointing at a card lights it in the accent — border, a wash pooled in its lower-right,
+        // and a coloured glow. It is the list's only selected-looking state, and the card you are
+        // about to click is the only card that deserves one.
+        'group relative overflow-hidden rounded-card border border-border-subtle bg-surface-1 shadow-card transition-[box-shadow,border-color] duration-(--duration-fast) hover:border-accent-bright hover:shadow-accent focus-within:border-accent-bright',
         row ? 'flex items-center gap-3 px-4 py-3' : 'flex flex-col p-4'
       )}
     >
       {/* The whole card opens it. A button stretched behind the content rather than wrapped around
           it, because a button inside a button is invalid and the delete control lives in here too. */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(85%_90%_at_100%_100%,var(--wash)_0%,transparent_65%)] opacity-0 transition-opacity duration-(--duration-fast) group-hover:opacity-100"
+      />
+
       <button
         type="button"
         onClick={onOpen}

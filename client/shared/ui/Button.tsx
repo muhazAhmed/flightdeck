@@ -11,7 +11,11 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-accent text-[var(--accent-fg)] hover:bg-accent-hover',
+  // The one gradient in the app, and the one coloured shadow. Both come off `--accent`, so they
+  // follow whatever accent is set; the gradient is dropped on hover so the press has somewhere to
+  // go, which a flat-to-flat colour change does not give you.
+  primary:
+    'bg-[image:var(--accent-gradient)] bg-accent text-[var(--accent-fg)] shadow-accent hover:bg-[image:none] hover:bg-accent-hover',
   secondary: 'bg-surface-2 text-text-primary border border-border-default hover:bg-surface-3',
   ghost: 'text-text-secondary hover:bg-surface-2 hover:text-text-primary',
   danger: 'bg-transparent text-danger border border-danger/40 hover:bg-danger/10'
@@ -27,7 +31,7 @@ export function Button({ variant = 'secondary', size = 'md', className, ...props
     <button
       className={cn(
         'inline-flex items-center justify-center font-medium whitespace-nowrap',
-        'transition-colors duration-(--duration-fast)',
+        'transition-[color,background-color,box-shadow,border-color] duration-(--duration-fast)',
         'disabled:pointer-events-none disabled:opacity-40',
         VARIANTS[variant],
         SIZES[size],

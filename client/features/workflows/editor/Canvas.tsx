@@ -290,8 +290,7 @@ export function Canvas(props: CanvasProps) {
         className="pointer-events-none absolute inset-0"
         style={{
           backgroundImage:
-            'radial-gradient(60% 55% at 12% 0%, var(--accent-subtle) 0%, transparent 70%), radial-gradient(45% 45% at 100% 100%, var(--accent-subtle) 0%, transparent 70%)',
-          opacity: 0.55
+            'radial-gradient(70% 75% at 88% 0%, var(--wash) 0%, transparent 66%), radial-gradient(40% 40% at 0% 100%, var(--wash) 0%, transparent 72%)'
         }}
       />
 

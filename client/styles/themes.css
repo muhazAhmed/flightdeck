@@ -26,6 +26,14 @@
 
   --accent-fg: #ffffff;
 
+  /* The derived accent values need a dark-theme reading of their own: a wash has to be stronger to
+   * register on near-black, a lift has to stay well short of white to still read as the accent, and
+   * a glow on a dark ground is colour rather than shade, so the neutral drop is dropped. */
+  --accent-lift: color-mix(in oklab, var(--accent) 70%, white);
+  --shadow-accent: 0 6px 18px color-mix(in oklab, var(--accent) 42%, transparent);
+  --wash: color-mix(in oklab, var(--accent) 24%, transparent);
+  --edge: color-mix(in oklab, var(--accent) 48%, var(--border));
+
   --success: #4ade80;
   --warn: #fbbf24;
   --danger: #f87171;

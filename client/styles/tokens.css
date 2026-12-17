@@ -47,6 +47,26 @@
   --accent-subtle: #f1ecfe;
 
   /*
+   * ACCENT, DERIVED. Five values computed from `--accent` rather than written out in every accent
+   * set, so adding an accent to themes.css gets its gradient, glow, wash and edge colour for free
+   * and none of them can drift out of step with the hue they belong to.
+   *
+   * `color-mix` in oklab, not sRGB: a perceptual space lifts every hue by the same amount, where
+   * sRGB sends violet chalky and amber orange at the same percentage.
+   *
+   * `--wash` is the only token in the file that is deliberately TRANSPARENT. Every other tint is
+   * opaque because it sits behind text and has to carry a contrast ratio; a wash sits behind
+   * nothing, pools in a corner, and has to be able to fade to the surface under it.
+   */
+  --accent-lift: color-mix(in oklab, var(--accent) 78%, white);
+  --accent-gradient: linear-gradient(135deg, var(--accent-lift) 0%, var(--accent-hover) 100%);
+  --shadow-accent: 0 6px 16px color-mix(in oklab, var(--accent) 30%, transparent), 0 1px 2px rgb(16 24 40 / 0.06);
+  --wash: color-mix(in oklab, var(--accent) 13%, transparent);
+  /* Edges rest accent-tinted rather than grey: a graph is the one place where the lines between
+   * things are the content, and neutral grey made them read as a table rule. */
+  --edge: color-mix(in oklab, var(--accent) 42%, var(--border));
+
+  /*
    * SEMANTIC. Ink values, dark enough to read as text on a light surface; the `--fill-*` pair is
    * the tint behind them. Never used decoratively — green means succeeded or added, red means
    * failed or removed, and nothing else in the app may borrow them.

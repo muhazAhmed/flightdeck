@@ -64,7 +64,7 @@ export function Sidebar() {
           it is the one place the app's colour appears without also being a control. */}
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-56 bg-[radial-gradient(90%_80%_at_20%_100%,var(--accent-subtle)_0%,transparent_75%)] opacity-70"
+        className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-72 bg-[radial-gradient(120%_85%_at_25%_100%,var(--wash)_0%,transparent_72%)]"
       />
 
       {/* px-5 is not arbitrary: it is the 10px rail gutter plus the 10px pad inside a row, so the

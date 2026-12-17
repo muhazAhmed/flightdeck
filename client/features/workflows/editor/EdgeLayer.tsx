@@ -27,7 +27,7 @@ interface EdgeLayerProps {
 
 /** Marker fills go through a style, not a class: a marker lives in <defs>, outside the edge it paints. */
 const MARKERS = [
-  { id: 'fd-arrow', fill: 'var(--border)' },
+  { id: 'fd-arrow', fill: 'var(--edge)' },
   { id: 'fd-arrow-accent', fill: 'var(--accent-bright)' },
   { id: 'fd-arrow-danger', fill: 'var(--danger)' }
 ] as const;
@@ -99,7 +99,7 @@ export function EdgeLayer({ graph, selection, ghost, onSelectEdge, onDisconnect 
               strokeWidth={active ? 2 : 1.5}
               // Dashed false path: the two outputs must be tellable apart without colour.
               strokeDasharray={edge.branchLabel === 'false' ? '6 4' : undefined}
-              className={active ? 'stroke-[color:var(--accent-bright)]' : 'stroke-[color:var(--border)]'}
+              className={active ? 'stroke-[color:var(--accent-bright)]' : 'stroke-[color:var(--edge)]'}
               markerEnd={`url(#${active ? 'fd-arrow-accent' : 'fd-arrow'})`}
             />
             {selected && (

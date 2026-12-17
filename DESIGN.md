@@ -74,6 +74,34 @@ Seven accents ship in `themes.css`, each defined for both themes: `violet` (defa
 reads on white. `green` and `red` are offered because people ask for them, but they are the two colours the
 rest of the app spends on status, so choosing one blurs that distinction. That is why neither is the default.
 
+### Accent, derived
+
+Five values computed from `--accent` rather than written into every accent set, so adding an accent to
+`themes.css` gets its gradient, glow, wash and edge colour for free and none of them can drift out of step
+with the hue they belong to. `color-mix` in **oklab**, not sRGB: a perceptual space lifts every hue by the
+same amount, where sRGB sends violet chalky and amber orange at the same percentage.
+
+| Token | Value | Used for |
+|---|---|---|
+| `--accent-lift` | `--accent` mixed 78% with white (70% in dark) | The light stop of the gradient |
+| `--accent-gradient` | `linear-gradient(135deg, --accent-lift, --accent-hover)` | Primary button, trigger node tile |
+| `--shadow-accent` | a 16px accent-coloured drop at 30% (42%, no neutral drop, in dark) | Primary button, trigger tile, hovered card |
+| `--wash` | `--accent` mixed to 13% transparent (24% in dark) | Corner blooms: sidebar foot, Workflows page, canvas, hovered card |
+| `--edge` | `--accent` mixed 42% into `--border` (48% in dark) | Resting canvas edges and their arrowheads |
+
+**`--wash` is the only deliberately transparent token in the system.** Every other tint is opaque because it
+sits behind text and has to carry a contrast ratio. A wash sits behind nothing, pools in a corner, and has to
+be able to fade into whatever surface is under it.
+
+Where the washes are, and why each one: the **sidebar** gets one at its foot, so a tall column has somewhere
+to end; the **Workflows page** gets one top-right, so a page that is mostly empty space has a direction; the
+**canvas** gets a large one top-right and a small one bottom-left, so a field of dots is not uniform; a
+**hovered card** gets one in its lower-right corner. None of them sits under body text.
+
+The gradient and the glow appear on exactly two things — the primary button and the trigger node's tile —
+because both say *this is where a run starts*, and saying it twice in the same voice is the point. The
+gradient is dropped on hover so a press has somewhere to go, which flat-to-flat colour does not give you.
+
 ### Semantic
 
 Ink values dark enough to read as text on a light surface, plus a `--fill-*` tint behind them.
@@ -99,14 +127,16 @@ pairing as the semantic set, and the same rule: the ink is a mark, the fill is t
 | `--kind-http` | `#1d4ed8` | `#93b4fd` | `--kind-http-fill` | `#e8eefd` | `#16233f` | HTTP steps, webhook triggers |
 | `--kind-git` | `#a21caf` | `#f0abfc` | `--kind-git-fill` | `#fbeafc` | `#331338` | git steps |
 | `--kind-branch` | `#0e7490` | `#67e8f9` | `--kind-branch-fill` | `#e2f5f9` | `#0e2c33` | conditions, schedule triggers |
-| `--kind-note` | `#6b7384` | `#9aa3b8` | `--kind-note-fill` | `#f1f3f7` | `#1b2130` | notes, manual triggers |
+| `--kind-note` | `#6b7384` | `#9aa3b8` | `--kind-note-fill` | `#f1f3f7` | `#1b2130` | notes |
 
 **These are category, never status.** No green, no red, no amber anywhere in the set, because those three
 already mean succeeded, failed and warning. A node's tile says what it is; its mark says how it went, and the
 two never use the same colour.
 
 Drawn in one place — `client/features/workflows/kinds.ts` — as an icon and a pair of classes per kind, so the
-canvas, the palette, the inspector and the workflow cards all show the same tile. The classes are written out
+canvas, the palette, the inspector and the workflow cards all show the same tile. The manual trigger is the
+one exception: it takes `--accent-subtle`/`--accent-bright` rather than a hue of its own, because pressing Run
+is the accent action and the commonest trigger reading as grey is what sent the list flat. The classes are written out
 in full rather than built from the kind name, because Tailwind reads source text and not runtime strings.
 
 ### Marks
