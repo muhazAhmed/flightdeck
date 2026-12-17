@@ -115,7 +115,13 @@ export function stepsProblem(value: unknown): string | null {
     if (!isObject(step.config)) return `Step "${step.name}" needs a config object.`;
     if (JSON.stringify(step.config).length > CONFIG_BYTES) return `Step "${step.name}" carries too much config.`;
     // Retries make the runner loop, so the bound is enforced here and not only in the editor.
-    const config = step.config as { retries?: unknown; operation?: unknown; message?: unknown; branch?: unknown };
+    const config = step.config as {
+      retries?: unknown;
+      operation?: unknown;
+      message?: unknown;
+      branch?: unknown;
+      allowEmpty?: unknown;
+    };
     const retries = config.retries;
     if (retries !== undefined) {
       if (typeof retries !== 'number' || !Number.isInteger(retries) || retries < 0 || retries > WORKFLOW_LIMITS.retries) {
@@ -133,6 +139,9 @@ export function stepsProblem(value: unknown): string | null {
       }
       if (typeof config.branch === 'string' && config.branch.length > WORKFLOW_LIMITS.branch) {
         return `Step "${step.name}" has a branch name over ${WORKFLOW_LIMITS.branch} characters.`;
+      }
+      if (config.allowEmpty !== undefined && typeof config.allowEmpty !== 'boolean') {
+        return `Step "${step.name}" has an allowEmpty that is not true or false.`;
       }
     }
   }

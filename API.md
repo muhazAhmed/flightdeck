@@ -396,6 +396,23 @@ Defaults: theme `light`, accent `violet`, density `comfortable`.
 | `terminalShell` | shell profile for a new terminal socket (a `?shell=` query overrides it) |
 | `terminalFontSize`, `terminalCursorBlink` | mutated on the live xterm instance, never by recreating it |
 | `checkForUpdates` | whether the client checks at launch, and whether `POST /api/update/check` answers |
+| `gitIdentities` | `GitIdentity[]`, default `[]`: `{ id, label, name, email }`. The identities a workflow's `commit` step can sign as |
+| `commitIdentity` | string, default `''` (git decides). The `id` of the identity that signs automated commits |
+
+`gitIdentities` is replaced as a whole by a PATCH. At most 10; each needs a non-empty `label`, `name` and `email`,
+each at most 200 characters, and the email must look like `a@b` (no whitespace, one `@`). **The server assigns the
+`id`** of any identity sent with a blank one (`id: ''`); the client reads the saved list back. An identity that
+already has an id keeps it. `commitIdentity` must be `''` or the id of an identity in the list the patch leaves
+behind, so a brand-new identity cannot be selected in the same request that creates it: save the list, then select.
+Refusals are `400` with a specific `message`, for example `That identity does not exist.` (an unknown `commitIdentity`) and
+`"<value>" is not an email address.` The others: `gitIdentities must be a list.`, `That is more than 10 identities.`,
+`An identity needs a label.` (or `name`, `email`), `An identity's label is too long.` and
+`commitIdentity must be a string.`
+
+Neither field touches any git config. A `commit` step passes the identity as `git -c user.name=… -c user.email=…`
+for that one command, and the identity is read once when a run starts, so a change mid-run does not reach a run
+already going. A `commitIdentity` that no longer matches an identity (deleted since) resolves to nothing and git
+decides. It does not change which GitHub account pushes or opens a pull request.
 
 Every field above drives something. The settings that outlived their features in the rebuild —
 `confirmLevel`, `commitSignoff`, `draftModel`, `restoreLastProject`, `lastProjectId` — were deleted from the

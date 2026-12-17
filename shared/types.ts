@@ -101,6 +101,27 @@ export interface UserInfo {
   email: string | null;
 }
 
+/**
+ * A name and address Flight Deck can sign its own commits with.
+ *
+ * Stored in settings rather than written into any repository's git config: a workflow that commits
+ * as somebody else should not change who you are the next time you commit by hand. The identity is
+ * passed per commit (`git -c user.name=… -c user.email=…`), so nothing on disk is touched.
+ *
+ * This exists because the author's address decides things downstream. A host that only deploys
+ * commits written by a member of its team will refuse one authored by an address it does not know,
+ * however correct the code is — so the address a workflow commits under is part of whether the
+ * deployment happens at all.
+ */
+export interface GitIdentity {
+  /** Generated server-side. Settings reference an identity by this, never by name. */
+  id: string;
+  /** What to call it in the picker: "Work", "Personal". */
+  label: string;
+  name: string;
+  email: string;
+}
+
 export type ThemeName = 'dark' | 'light';
 export type AccentName = 'cyan' | 'violet' | 'blue' | 'green' | 'amber' | 'pink' | 'red';
 export type Density = 'comfortable' | 'compact';
@@ -125,6 +146,16 @@ export interface Settings {
   maxTurns: number;
   /** Ask git whether this install is behind its remote. The only reason anything is fetched on startup. */
   checkForUpdates: boolean;
+  /** Identities Flight Deck may commit as. Empty until you add one. */
+  gitIdentities: GitIdentity[];
+  /**
+   * Which of them a workflow's `commit` step signs with, by id.
+   *
+   * Empty — the default — means git decides, the same as running `git commit` yourself. Only
+   * Flight Deck's own automated commits are affected: a commit you make in the terminal or by hand
+   * still uses whatever your git config says, because this never writes to that config.
+   */
+  commitIdentity: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -137,7 +168,9 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultModel: '',
   defaultPermissionMode: 'acceptEdits',
   maxTurns: 0,
-  checkForUpdates: true
+  checkForUpdates: true,
+  gitIdentities: [],
+  commitIdentity: ''
 };
 
 // ─── Project scripts ─────────────────────────────────────────────────────

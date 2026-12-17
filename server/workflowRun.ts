@@ -66,6 +66,14 @@ interface Live {
    * switch mid-run cannot widen what is already going.
    */
   allowPush: boolean;
+  /**
+   * Who this run's commits are authored by, as `-c` arguments, or empty to let git decide.
+   *
+   * Snapshotted with `allowPush` and for the same reason: a run should finish under the identity it
+   * started with. Nothing is written to any repository's config, so whoever you are when you commit
+   * by hand is unchanged.
+   */
+  identity: string[];
   stopping: boolean;
 }
 
@@ -297,6 +305,7 @@ export function startRun(
     listeners: new Set(),
     agentKey: null,
     allowPush: workflow.allowPush === true,
+    identity: commitIdentityArgs(),
     stopping: false
   };
   live.set(run.id, entry);
@@ -545,10 +554,14 @@ async function runGitStep(config: GitStepConfig, context: RunContext, entry: Liv
   if (operation === 'open-pr') return openPullRequest(project, message, branch);
 
   // The path comes from the stored project, never from the request: rule 5.
-  const args = gitArgs(operation, message, branch);
+  const args = gitArgs(operation, message, branch, config.allowEmpty === true);
   if ('problem' in args) return { status: 'failed', output: '', error: { message: args.problem } };
 
-  const result = await runGit(project.path, args.argv);
+  // The identity goes in front of the subcommand, where `git -c` wants it, and only on a commit —
+  // no other operation records who did it.
+  const argv = operation === 'commit' ? [...entry.identity, ...args.argv] : args.argv;
+
+  const result = await runGit(project.path, argv);
   if (!result.ok) {
     // `git commit` exits non-zero when there was nothing to commit, which is an outcome and not a
     // failure: a run that found no changes should carry on and say so.
@@ -558,7 +571,8 @@ async function runGitStep(config: GitStepConfig, context: RunContext, entry: Liv
       status: 'failed',
       output: result.stdout,
       error: {
-        message: `git ${args.argv[0]} failed in ${project.name}.`,
+        // `operation`, not argv[0]: an identity prefix would otherwise report "git -c failed".
+        message: `git ${operation} failed in ${project.name}.`,
         detail: messageOf(result) || undefined,
         code: result.code === null ? undefined : String(result.code)
       }
@@ -617,11 +631,36 @@ function markChatUsed(chatId: string): void {
   });
 }
 
-/** The argv for one operation. Always an array — never a command string (rule 9). */
-function gitArgs(
+/**
+ * The `-c` arguments that make a commit come from the chosen identity, or none.
+ *
+ * `-c` rather than `git config`: this sets the value for one invocation and writes nothing, so the
+ * repository's config and the machine's global config are both left exactly as the user left them.
+ * It sets author and committer together, which is what a deployment host reads.
+ *
+ * An identity that has been deleted since it was chosen resolves to nothing and git decides, which
+ * is the same as never having set one — better than failing a run over a stale preference.
+ */
+function commitIdentityArgs(): string[] {
+  const settings = state.read().settings;
+  const chosen = settings?.commitIdentity;
+  if (!chosen) return [];
+  const identity = (settings?.gitIdentities ?? []).find((entry) => entry.id === chosen);
+  if (!identity || !identity.name.trim() || !identity.email.trim()) return [];
+  return ['-c', `user.name=${identity.name.trim()}`, '-c', `user.email=${identity.email.trim()}`];
+}
+
+/**
+ * The argv for one operation. Always an array — never a command string (rule 9).
+ *
+ * Exported for `test/gitWrites.test.ts`: this is where the promise that Flight Deck never rewrites
+ * history is actually kept, so it is worth asserting against rather than reading.
+ */
+export function gitArgs(
   operation: GitOperation,
   message: string,
-  branch: string
+  branch: string,
+  allowEmpty: boolean
 ): { argv: string[] } | { problem: string } {
   switch (operation) {
     case 'diff':
@@ -633,10 +672,17 @@ function gitArgs(
       // -B rather than -b: a re-run of the same workflow should land on the same branch rather
       // than fail because last night's run already made it.
       return { argv: ['switch', '-C', branch] };
-    case 'commit':
-      if (!message) return { problem: 'This step has no commit message.' };
+    case 'commit': {
+      // Trimmed here as well as by the caller: this is exported now, and a message of spaces is
+      // not a message whoever calls it next.
+      const text = message.trim();
+      if (!text) return { problem: 'This step has no commit message.' };
       // Staging is a separate step on purpose, so what gets committed is something you drew.
-      return { argv: ['commit', '-m', message] };
+      const argv = ['commit', '-m', text];
+      // --allow-empty is how a deployment that is triggered by a push gets something to push when
+      // nothing changed. It adds a commit; it never rewrites or discards one.
+      return { argv: allowEmpty ? [...argv, '--allow-empty'] : argv };
+    }
     case 'push': {
       // --set-upstream so a branch made by the `branch` step pushes without further ceremony.
       // No --force, and no --force-with-lease: see the comment on GitOperation.

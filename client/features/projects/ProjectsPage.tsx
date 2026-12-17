@@ -57,11 +57,15 @@ export function ProjectsPage() {
             {addButton}
           </div>
         ) : (
-          <ul className="flex max-w-3xl flex-col gap-2">
+          // Fills the width rather than sitting in one narrow column: with a dozen repositories a
+          // single column is all scrolling and empty page. The track is wider than the Workflows
+          // grid's because the only thing that has to fit here is a path, and a truncated path is
+          // the one thing on this card nobody can guess.
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(420px,1fr))] gap-3">
             {projects.map((project) => (
               <li
                 key={project.id}
-                className="group flex items-center gap-3 rounded-card bg-surface-1 px-4 py-3 shadow-card"
+                className="group flex min-w-0 items-center gap-3 rounded-card bg-surface-1 px-4 py-3 shadow-card"
               >
                 <FolderGit2 size={16} className="shrink-0 text-text-muted" />
                 <div className="min-w-0 flex-1">

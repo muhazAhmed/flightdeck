@@ -413,6 +413,19 @@ function GitForm({
         />
       ) : null}
 
+      {operation === 'commit' ? (
+        <SelectField
+          label="Commit even when nothing changed"
+          value={config.allowEmpty ? 'yes' : 'no'}
+          options={[
+            { value: 'no', label: 'No, skip when there is nothing staged' },
+            { value: 'yes', label: 'Yes, make an empty commit' }
+          ]}
+          hint="Lets a deployment that starts on a push have something to push when the code has not changed."
+          onChange={(v) => set({ allowEmpty: v === 'yes' })}
+        />
+      ) : null}
+
       {spec?.needs === 'branch' || operation === 'push' || isPr ? (
         <TextField
           label={isPr ? 'Base branch' : operation === 'push' ? 'Branch' : 'Branch name'}

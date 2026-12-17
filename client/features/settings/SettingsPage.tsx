@@ -6,6 +6,7 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { Card } from './controls/Card';
 import { AgentSection } from './sections/AgentSection';
 import { GeneralSection } from './sections/GeneralSection';
+import { GitIdentitySection } from './sections/GitIdentitySection';
 import { GithubSection } from './sections/GithubSection';
 import { TerminalSection } from './sections/TerminalSection';
 import { UpdatesSection } from './sections/UpdatesSection';
@@ -31,6 +32,7 @@ export function SettingsPage() {
         {/* After the assistant and before the terminal: it is a connection, not a preference, and the
             workflows that will use it are the reason it is here at all. */}
         <GithubSection />
+        <GitIdentitySection settings={settings} onUpdate={update} />
         <TerminalSection settings={settings} onUpdate={update} />
         <UpdatesSection settings={settings} onUpdate={update} />
 

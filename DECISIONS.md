@@ -1238,3 +1238,38 @@ live run matters more than the one being read.
 **Two bugs found on the way.** Pruning kept "the last 20" by sorting filenames, which are uuids, so it deleted runs in
 a random order, the newest included; it now sorts by file write time. And `listRuns` now prefers a run's in-memory copy
 over its file, since a run is on disk from its start and both exist at once.
+
+### 2026-12-17 · Flight Deck's own commits have their own identity
+
+**The problem.** An armed workflow can now commit and push (see "Workflow outputs vs. the no-push rule"). A commit
+carries an author address, and some deployment hosts only build a commit whose author they recognise as a member of
+the team. So the address on a commit Flight Deck makes can decide whether a deployment happens at all, and git's own
+answer (whatever `user.email` says on that machine) may be the wrong one for that repository. A workflow whose push
+silently builds nothing is worse than one that fails.
+
+**Two ways to do it.** Write `user.name` and `user.email` into the repository's git config before committing, or pass
+them for the one command with `git -c user.name=… -c user.email=… commit`. The first is the obvious reading of
+"switch identity", and it is wrong for a tool that shares the repository with a person: it changes who the person's
+own next commit is attributed to, and it leaves state behind that has to be put back, including when the run is
+stopped or the server dies halfway. `-c` writes nothing. There is no repository or global config to restore, the
+person's own identity is untouched, and the choice cannot be left in the wrong state because it is never stored in
+git. That is why it won.
+
+**What was built.** Settings holds up to 10 named identities and one selected, or "Let git decide", which is the
+default and changes nothing. The selection is read once when a run starts, with `allowPush`, so editing it mid-run
+cannot change who a running job commits as. An identity deleted after being selected resolves to nothing and git
+decides; failing a run over a stale preference would punish the wrong thing. The server assigns the ids.
+
+**What it does not change.** Which account pushes, and which account opens the pull request, is still whoever `gh` and
+the stored git credentials are signed in as. The request that prompted all this was phrased as switching GitHub
+account, and that turned out not to be the thing that was blocking anything — the author address was. Making the
+account selectable as well would mean switching `gh` accounts around a run: machine-wide state, left behind when a
+run stops or the server dies, with exactly the problems that ruled out writing the repository config. It stays out
+until something actually needs it. None of this touches commits made in the terminal or by hand.
+
+**Alongside it: `--allow-empty`.** A deployment triggered by a push needs a commit to push, and when a workflow
+changed nothing, an empty commit is the only honest way to ask for one. A `commit` step may set `allowEmpty` (off by
+default, commit only). It adds a commit and rewrites nothing, which is the line rule 6 draws, so it is allowed; it
+still needs the workflow armed. `test/gitWrites.test.ts` now asserts on the real argv: no operation produces a
+`--force`, `--hard` or `--amend`-style flag, `--allow-empty` appears only when asked and only on `commit`, and a commit
+with a blank message is refused.

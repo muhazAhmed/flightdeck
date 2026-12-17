@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import {
   DEFAULT_SETTINGS,
   MODEL_OPTIONS,
   type AccentName,
   type Density,
+  type GitIdentity,
   type PermissionMode,
   type Settings,
   type ThemeName
@@ -41,6 +43,49 @@ function isKnownModel(value: string): boolean {
  */
 function current(): Settings {
   return { ...DEFAULT_SETTINGS, ...(state.read().settings ?? {}) };
+}
+
+/** Enough identities for the accounts one person actually commits under. */
+const MAX_IDENTITIES = 10;
+/** Long enough for any real name or address, short enough to stay a git argument. */
+const IDENTITY_FIELD = 200;
+
+/**
+ * Check a whole identity list, or say what is wrong with it in words the user can act on.
+ *
+ * The address is checked only for the shape git itself needs — something, an `@`, something. A
+ * stricter rule would reject addresses that work, and this is not a signup form: the consequence of
+ * a wrong address here is a commit attributed to nobody, which the user sees immediately.
+ */
+function identitiesProblem(value: unknown): string | null {
+  if (!Array.isArray(value)) return 'gitIdentities must be a list.';
+  if (value.length > MAX_IDENTITIES) return `That is more than ${MAX_IDENTITIES} identities.`;
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') return 'Each identity must be an object.';
+    const { label, name, email } = entry as Record<string, unknown>;
+    for (const [field, text] of [
+      ['label', label],
+      ['name', name],
+      ['email', email]
+    ] as const) {
+      if (typeof text !== 'string' || !text.trim()) return `An identity needs a ${field}.`;
+      if (text.length > IDENTITY_FIELD) return `An identity's ${field} is too long.`;
+    }
+    if (!/^[^\s@]+@[^\s@]+$/.test((email as string).trim())) {
+      return `"${(email as string).trim()}" is not an email address.`;
+    }
+  }
+  return null;
+}
+
+/** Ids are the server's to hand out, so a client cannot choose one that collides with another. */
+function withIds(identities: GitIdentity[]): GitIdentity[] {
+  return identities.map((entry) => ({
+    id: typeof entry.id === 'string' && entry.id ? entry.id : randomUUID(),
+    label: entry.label.trim(),
+    name: entry.name.trim(),
+    email: entry.email.trim()
+  }));
 }
 
 export async function settingsRoutes(app: FastifyInstance): Promise<void> {
@@ -96,9 +141,25 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     if (patch.checkForUpdates !== undefined && typeof patch.checkForUpdates !== 'boolean') {
       return badRequest(reply, 'checkForUpdates must be true or false.');
     }
+    if (patch.gitIdentities !== undefined) {
+      const problem = identitiesProblem(patch.gitIdentities);
+      if (problem) return badRequest(reply, problem);
+    }
+    if (patch.commitIdentity !== undefined) {
+      if (typeof patch.commitIdentity !== 'string') {
+        return badRequest(reply, 'commitIdentity must be a string.');
+      }
+      // Checked against the list this request leaves behind, so setting both at once works and
+      // choosing an identity that does not exist does not.
+      const identities = patch.gitIdentities ?? current().gitIdentities;
+      if (patch.commitIdentity && !identities.some((entry) => entry.id === patch.commitIdentity)) {
+        return badRequest(reply, 'That identity does not exist.');
+      }
+    }
 
     return state.update((s) => {
       s.settings = { ...DEFAULT_SETTINGS, ...(s.settings ?? {}), ...patch };
+      if (patch.gitIdentities !== undefined) s.settings.gitIdentities = withIds(patch.gitIdentities);
       return s.settings;
     });
   });

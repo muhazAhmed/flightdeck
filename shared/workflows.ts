@@ -228,6 +228,16 @@ export interface GitStepConfig {
    * to the repository's default branch. Templated.
    */
   branch?: string;
+  /**
+   * `commit` only: commit even when nothing changed, as `git commit --allow-empty`.
+   *
+   * There is one real use for this and it is worth naming, because otherwise the option looks like
+   * a way to litter a history. A deployment that is triggered by a push needs a commit to push;
+   * when the thing you want redeployed has not changed, an empty commit is the only honest way to
+   * ask for one. Off by default, because a `commit` step that silently commits nothing is a step
+   * whose output stops meaning anything.
+   */
+  allowEmpty?: boolean;
 }
 
 /**

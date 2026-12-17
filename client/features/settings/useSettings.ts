@@ -52,7 +52,7 @@ export function useSettings() {
   }, []);
 
   const update = useCallback(
-    async (patch: Partial<Settings>) => {
+    async (patch: Partial<Settings>): Promise<string | null> => {
       const previous = settings;
       const optimistic = { ...settings, ...patch };
       setSettings(optimistic);
@@ -61,10 +61,13 @@ export function useSettings() {
         const saved = await settingsApi.patch(patch);
         setSettings(saved);
         applyToDocument(saved);
+        return null;
       } catch (err) {
         setSettings(previous);
         applyToDocument(previous);
         toast.error(messageOf(err), { description: detailOf(err) });
+        // Returned as well so a form can show the server's words beside the field that caused them.
+        return messageOf(err);
       }
     },
     [settings]
