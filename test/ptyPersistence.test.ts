@@ -270,8 +270,11 @@ test('the socket detaches on close and only an explicit stop disposes', () => {
   assert.match(route, /socket\.on\('close', \(\) => pty\.detach\(key, handlers\)\)/);
   assert.match(route, /socket\.on\('error', \(\) => pty\.detach\(key, handlers\)\)/);
   assert.match(route, /message\.type === 'stop'\) pty\.dispose\(key\)/);
-  // Keyed by project, so the same project always gets the same shell.
-  assert.match(route, /const key = project\.id/);
+  // Keyed by a constant, so every page load and every reconnect gets the same shell.
+  assert.match(route, /const KEY = 'universal'/);
+  assert.match(route, /const key = KEY/);
+  // The cwd is the home directory, resolved server-side: the client names a shell, never a path.
+  assert.match(route, /const cwd = homeDir\(\)/);
   // And the buffered output is replayed as ordinary output, so the client needs no special path.
   // Flagged as a replay so the client renders it without acting on it: a device-code banner raised from an
   // hour-old login would offer to press Enter into whatever the shell is running now.
@@ -281,12 +284,12 @@ test('the socket detaches on close and only an explicit stop disposes', () => {
   );
 });
 
-test('the drawer says the shell was already running, and offers a stop', () => {
-  const drawer = readFileSync('client/features/terminal/TerminalDrawer.tsx', 'utf8');
+test('the page says the shell outlives it, and offers a stop', () => {
+  const page = readFileSync('client/features/terminal/TerminalPage.tsx', 'utf8');
+  const hook = readFileSync('client/features/terminal/useTerminal.ts', 'utf8');
   // Otherwise output above the prompt looks like a bug rather than a server that kept going.
-  assert.match(drawer, /status\.restored \? \(/);
-  assert.match(drawer, />\s*live/);
-  // Closing the drawer no longer stops anything, so stopping needs its own control.
-  assert.match(drawer, /label="Stop this shell — kills whatever is running in it"/);
-  assert.match(drawer, /Closing this panel does not/);
+  assert.match(page, /It keeps running while you are on another page/);
+  // Leaving the page no longer stops anything, so stopping needs its own control, and it works with the socket down.
+  assert.match(page, /onClick=\{onStop\}/);
+  assert.match(hook, /http\.post\('\/api\/terminal\/stop'\)/);
 });

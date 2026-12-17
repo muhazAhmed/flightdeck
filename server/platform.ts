@@ -35,32 +35,13 @@ export function appRoot(): string {
 }
 
 /**
- * Where pasted and dropped files are kept.
+ * Where the universal terminal and anything else with no project of its own starts.
  *
- * Outside every repository on purpose — a screenshot is not part of anyone's source tree. That choice has
- * a consequence the agent has to be told about: this path is not under the project's working directory, so
- * the CLI will refuse to read from it unless it is passed as an additional allowed directory. See
- * `--add-dir` in server/agent.ts.
+ * The home directory: it exists on every machine, and a shell that is not about one repository has no better
+ * place to open.
  */
-export function attachmentsDir(): string {
-  return join(stateDir(), 'attachments');
-}
-
-/**
- * One project's workflow notes folder.
- *
- * A folder per project rather than one shared folder, because it is handed to the CLI with `--add-dir`: a
- * shared one would let a task in one repository read what was learned about another, and those are different
- * clients' code. Outside the repository on purpose — notes written into it would show up in the diff the human
- * is about to review.
- */
-export function knowledgeDir(projectId: string): string {
-  return join(stateDir(), 'knowledge', projectId);
-}
-
-/** Where a task's event log is kept, so its activity can be shown again after a reload. */
-export function taskLogDir(): string {
-  return join(stateDir(), 'tasks');
+export function homeDir(): string {
+  return homedir();
 }
 
 /**

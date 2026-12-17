@@ -238,7 +238,8 @@ test('a missing tool is told how to install it, in the words of this machine', (
 test('a tool that is present but not signed in gets the login step, not the install step', () => {
   const html = render({ installed: true, version: '2.63.2', authenticated: false, detail: 'not logged in' });
   assert.match(html, /GitHub CLI is not signed in/);
-  assert.match(html, /gh auth login/);
+  // The CLI's own flow is still reachable, as a copy-and-go button rather than a command typed for you.
+  assert.match(html, /Copy and open the terminal/);
   assert.ok(!/winget install/.test(html), 'never tell someone to install what they already have');
   // gh's own words, verbatim.
   assert.match(html, /not logged in/);
@@ -285,43 +286,30 @@ test('the restart note appears only after an actual re-check', () => {
   assert.match(html, /keeps the PATH it started with/);
 });
 
-test('the PR button is not disabled when the tool is missing', () => {
-  const sidebar = readFileSync('client/features/projects/ProjectSidebar.tsx', 'utf8');
-  // A disabled button with a tooltip is a dead end; the same click should land somewhere that explains
-  // itself and offers the fix.
-  assert.match(sidebar, /label="PR"/);
-  assert.match(sidebar, /toggleView\('pr'\)/);
-});
-
-test('running the command does not navigate away from the page that offered it', () => {
+test('the install button copies the command and points at the Terminal page, and runs nothing', () => {
   const gate = readFileSync('client/features/tools/ToolGate.tsx', 'utf8');
   /*
-   * THE UX BUG THIS FIXES, reported from use: pressing "install" switched to the workspace view, because that
-   * is where the terminal used to live. The install ran — in the last project's shell, on a page the reader
-   * had not asked for — and the feature still felt broken.
+   * An install prompt must not type into a shell the reader is not looking at: you cannot read or stop what
+   * you cannot see. So the button copies the command and then navigates to the one page where it can be
+   * pasted, read and stopped. Both halves matter — copying without navigating strands the reader, and
+   * navigating without copying makes them retype a command.
    */
-  assert.ok(!/setView\(/.test(gate), 'the gate must not change view');
-  assert.match(gate, /onClick=\{\(\) => runInTerminal\(command\)\}/);
-  assert.match(gate, /the terminal at the bottom of this page/);
+  assert.match(gate, /navigator\.clipboard\.writeText\(command\)[\s\S]{0,120}setView\('terminal'\)/);
+  assert.ok(!/runInTerminal|pty\.|\/api\/terminal/.test(gate), 'the gate must not drive a shell itself');
+  assert.match(gate, /Copy it into the Terminal page/);
 
-  // And the page that offers a command hosts one, using the same drawer and the same session as the workspace.
-  const page = readFileSync('client/features/pr/PrPage.tsx', 'utf8');
-  assert.match(page, /terminal: ReactNode/);
-  assert.match(page, /\{terminal && project \? /);
-
-  const shell = readFileSync('client/app/AppShell.tsx', 'utf8');
-  assert.match(shell, /terminal=\{terminalOpen \? terminalNode\('plain'\) : null\}/);
-  assert.match(shell, /\{terminalNode\('workspace'\)\}/);
+  const html = render({});
+  assert.match(html, /Copy and open the terminal/);
 });
 
-test('a terminal opened to run one command carries no project git actions', () => {
-  const drawer = readFileSync('client/features/terminal/TerminalDrawer.tsx', 'utf8');
-  // Installing a missing tool is no place to be offered a build trigger or a branch move.
-  assert.match(drawer, /variant\?: 'workspace' \| 'plain'/);
-  assert.match(drawer, /variant === 'workspace' \? <FastForwardButton/);
-  // The shell itself is unchanged: same session, same project, still stoppable and clearable.
-  assert.match(drawer, /label="Clear the terminal"/);
-  assert.match(drawer, /label="Stop this shell/);
+test('the button stays enabled when a tool is missing, so the click can explain itself', () => {
+  // A disabled button with a tooltip is a dead end. The command is offered whenever there is one, and
+  // "Check again" is only disabled while a check is actually running.
+  const html = render({});
+  const at = html.indexOf('Copy and open the terminal');
+  const copyButton = at < 0 ? '' : html.slice(html.lastIndexOf('<button', at), at);
+  assert.ok(copyButton, 'expected to find the copy-and-open button');
+  assert.ok(!/\sdisabled(=| |>)/.test(copyButton), 'the button that offers the fix must not be disabled');
 });
 
 test('a token is validated before gh ever sees it', async () => {
@@ -358,14 +346,20 @@ test('nothing stores, logs or echoes the token', () => {
   assert.ok(!/console\.(log|info|warn|error)/.test(source), 'never log around a token');
   // The response is the re-probed status. Sending the token back would put it in the network log of a browser.
   assert.match(route, /return tools\.read\(\{ refresh: true \}\)/);
-  assert.ok(!/token:/.test(route.slice(route.indexOf('reply.code(400)'))), 'the failure must not echo it');
+  assert.ok(!/token:/.test(route.slice(route.indexOf('badRequest('))), 'the failure must not echo it');
 });
 
-test('a failed login answers with gh own words and a 400', () => {
+test('a failed login answers with gh own words, in the one error shape the client reads', () => {
   const route = readFileSync('server/routes/tools.ts', 'utf8');
-  assert.match(route, /reply\.code\(400\)/);
-  assert.match(route, /detail: result\.detail/);
-  assert.match(route, /code: 'GH_LOGIN_FAILED'/);
+  /*
+   * Through `badRequest`, not a bare `reply.code(400).send({...})`.
+   *
+   * THE BUG THIS PINS: the hand-rolled version put `message`/`detail` at the top level, while
+   * `client/lib/http.ts` only ever reads `body.error` — so a refused token reached the user as a naked
+   * "400 Bad Request" with gh's explanation thrown away.
+   */
+  assert.match(route, /badRequest\(reply, 'GitHub refused that token\.', 'GH_LOGIN_FAILED', result\.detail/);
+  assert.ok(!/reply\.code\(400\)\.send/.test(route), 'use the shared error helper, not a hand-rolled body');
 });
 
 test('signing in replaces the device-code flow as the primary path', () => {
@@ -374,8 +368,8 @@ test('signing in replaces the device-code flow as the primary path', () => {
   assert.match(html, /Create a token on GitHub/);
   assert.match(html, /scopes already ticked: repo, read:org, gist/);
   assert.match(html, /type="password"/);
-  // And the CLI's own flow is still offered, demoted.
-  assert.match(html, /Or run gh auth login in the terminal/);
+  // And the CLI's own flow is still offered, demoted to a button that copies its command and opens the terminal.
+  assert.match(html, /Copy and open the terminal/);
   // Said out loud, because handing a token to a local web app deserves an explanation.
   assert.match(html, /keeps it in your system credential store/);
 });

@@ -8,6 +8,12 @@ import { updateApi } from './api';
 const STALE_AFTER_MS = 6 * 60 * 60 * 1000;
 
 /**
+ * The toast fires once per launch, not once per mounted hook: the shell and the Updates section both use
+ * this hook, and the second must not announce what the first already did.
+ */
+let announced = false;
+
+/**
  * Whether this install is behind its remote, and the toast that says so.
  *
  * TWO REQUESTS, DELIBERATELY DIFFERENT. The local read is free and happens on every launch. The fetch talks
@@ -19,15 +25,12 @@ const STALE_AFTER_MS = 6 * 60 * 60 * 1000;
 export function useUpdateCheck(enabled: boolean, onOpenSettings: () => void) {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [busy, setBusy] = useState(false);
-  /** The toast fires once per launch: seeing it again on every re-render would be its own bug. */
-  const announced = useRef(false);
-
   const openSettings = useRef(onOpenSettings);
   openSettings.current = onOpenSettings;
 
   const announce = useCallback((next: UpdateStatus) => {
-    if (announced.current || next.state !== 'behind') return;
-    announced.current = true;
+    if (announced || next.state !== 'behind') return;
+    announced = true;
     const count = `${next.behind} new commit${next.behind === 1 ? '' : 's'}`;
     toast('Update available', {
       description: `${count} on ${next.upstream ?? 'the remote'} — ${next.incoming[0]?.subject ?? ''}`.trim(),

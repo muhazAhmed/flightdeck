@@ -8,6 +8,15 @@ import { fileURLToPath } from 'node:url';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
+    /*
+     * One React, always.
+     *
+     * Without this the bundler emitted `react/cjs/react.production.js` twice — once for the entry
+     * graph and once for the lazily-imported terminal chunk — and the second copy's hook dispatcher
+     * is always null, so the very first `useState` threw and the app rendered a blank page. Nothing
+     * in the source is wrong; the duplicate is a resolution artefact, and this is its cure.
+     */
+    dedupe: ['react', 'react-dom'],
     alias: {
       '@': fileURLToPath(new URL('./client', import.meta.url)),
       '@shared': fileURLToPath(new URL('./shared', import.meta.url))

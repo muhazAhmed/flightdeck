@@ -43,6 +43,15 @@
   --color-fill-warn: var(--fill-warn);
   --color-fill-info: var(--fill-info);
   --color-fill-danger: var(--fill-danger);
+  --color-scrim: var(--scrim);
+  --color-term-bg: var(--term-bg);
+  --color-term-fg: var(--term-fg);
+  --radius-card: var(--radius-card);
+  --radius-control: var(--radius-control);
+  --radius-chip: var(--radius-chip);
+  --shadow-card: var(--shadow-card);
+  --shadow-raise: var(--shadow-raise);
+  --shadow-popover: var(--shadow-popover);
   --font-sans: var(--font-ui);
   --font-mono: var(--font-mono);
 }

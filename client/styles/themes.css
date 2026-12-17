@@ -1,170 +1,151 @@
 /*
- * Theme and accent overrides, layered on top of tokens.css.
+ * The three preferences that repaint the app: theme, accent, density. Each is one attribute on
+ * <html>, so changing one is an attribute write rather than a re-render — see useSettings.
  *
- * tokens.css holds the dark defaults. Everything here overrides a subset of those variables based
- * on attributes the client writes onto <html>:
- *
- *   data-theme="light"      the light surface stack
- *   data-accent="violet"    accent fill / hover / bright / subtle
- *   data-density="compact"  type scale
- *
- * Attributes rather than classes because they are single-valued: an element cannot accidentally
- * carry two themes at once, and reading the current value back is one `getAttribute`.
- *
- * Every pair below was measured, not chosen by eye. Fills carry white text at 4.5:1 or better;
- * `--accent-bright` clears 4.5:1 against a panel in the theme it belongs to.
+ * Light is defined in tokens.css. This file holds the dark override and the accent sets. An accent
+ * needs four values per theme and not one hue, because the same violet cannot both carry white text
+ * as a fill and read as ink on white: `--accent` is the fill, `--accent-bright` the ink.
  */
-
-/* ── Light ──────────────────────────────────────────────────────────────────────────────────── */
-
-:root[data-theme='light'] {
-  /* Panels are white and the app background is the tinted one — the reverse of the dark stack,
-   * where panels sit above the background. Keeps cards reading as raised in both themes. */
-  --bg-base: #f7f8fa;
-  --surface-1: #ffffff;
-  --surface-2: #f1f3f6;
-  --surface-3: #e6e9ee;
-
-  /* Borders carry more of the structure in a light theme, where there is no depth to lean on. */
-  --border-subtle: #e2e6ec;
-  --border: #cbd1da;
-
-  --text-primary: #0d1017;
-  --text-secondary: #454e5e;
-  --text-muted: #667084;
-
-  /* The accent fill is unchanged: a colour that carries white text works on either background, and
-   * keeping it identical means a button looks the same in both themes. `--accent-bright` has to
-   * come down, though — a light mark on white is invisible. */
-  --accent-bright: #6d28d9;
-  --accent-subtle: rgb(109 40 217 / 0.12);
-
-  --success: #15803d;
-  --danger: #b91c1c;
-  --warn: #b45309;
-  /* Sky, matching the dark theme: violet is the accent now, and a notice must not read as one. */
-  --info: #0369a1;
-
-  --diff-add-bg: rgb(21 128 61 / 0.14);
-  --diff-add-gutter: #15803d;
-  --diff-del-bg: rgb(185 28 28 / 0.14);
-  --diff-del-gutter: #b91c1c;
-  /* Lighter ground needs less alpha to read as emphasis without washing the text out. */
-  --diff-add-word: rgb(21 128 61 / 0.28);
-  --diff-del-word: rgb(185 28 28 / 0.28);
-
-  --shadow-popover: 0 12px 32px rgb(16 19 25 / 0.16);
-}
-
-/* ── Accents ────────────────────────────────────────────────────────────────────────────────── */
 
 /*
- * Violet is the default and lives in tokens.css; every block here is an override.
- *
- * Each fill carries white text at 4.5:1 or better and each `--accent-bright` clears 4.5:1 against
- * the panel it sits on — measured, not chosen by eye. Where a brighter hover would drop the label
- * below the threshold the hover goes DARKER instead, which happens for more of these than not:
- * #8B5CF6 is 4.23:1, #3B82F6 is 3.68:1, #0891B2 is 3.68:1. All unusable behind a white label.
- *
- * `--accent-subtle` is 0.2 throughout, up from 0.14: on the deeper ground a selected row at 0.14
- * was almost invisible.
+ * DARK. Not an inversion: surfaces get lighter as they rise, accents desaturate slightly, and text
+ * stops short of pure white, all of which are the opposite of what inverting would do.
  */
+[data-theme='dark'] {
+  --bg-base: #0d1017;
+  --surface-1: #141822;
+  --surface-2: #1b2130;
+  --surface-3: #252d3f;
 
-:root[data-accent='cyan'] {
+  --border-subtle: #2a3242;
+  --border: #3a4459;
+
+  --text-primary: #f2f5fa;
+  --text-secondary: #adb6c6;
+  --text-muted: #78829a;
+
+  --accent-fg: #ffffff;
+
+  --success: #4ade80;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  --info: #93b4fd;
+  --fill-success: #11301f;
+  --fill-warn: #332411;
+  --fill-danger: #3a1a1a;
+  --fill-info: #16233f;
+
+  /* The terminal is already dark; on a dark app it only needs to stop being a separate plane. */
+  --term-bg: #0d1017;
+
+  --scrim: rgb(0 0 0 / 0.55);
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-raise: 0 2px 8px rgb(0 0 0 / 0.35), 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.35);
+}
+
+/*
+ * ACCENTS. The fill is dark enough for white text in light mode; the ink is dark enough to read on
+ * white. In dark mode both move up the ramp so the ink reads on a near-black ground. Green and red
+ * are offered because people ask for them, but they are the two colours the rest of the app spends
+ * on status — picking one costs you that distinction, which is why violet is the default.
+ */
+[data-accent='violet'] {
+  --accent: #6d28d9;
+  --accent-hover: #5b21b6;
+  --accent-bright: #6d28d9;
+  --accent-subtle: #f1ecfe;
+}
+[data-accent='cyan'] {
   --accent: #0e7490;
   --accent-hover: #155e75;
-  --accent-bright: #22d3ee;
-  --accent-subtle: rgb(34 211 238 / 0.2);
-}
-:root[data-accent='cyan'][data-theme='light'] {
   --accent-bright: #0e7490;
-  --accent-subtle: rgb(14 116 144 / 0.12);
+  --accent-subtle: #e2f5f9;
 }
-
-:root[data-accent='violet'] {
-  --accent: #7c3aed;
-  --accent-hover: #6d28d9;
-  --accent-bright: #b69dff;
-  --accent-subtle: rgb(139 92 246 / 0.2);
-}
-:root[data-accent='violet'][data-theme='light'] {
-  --accent-bright: #6d28d9;
-  --accent-subtle: rgb(109 40 217 / 0.12);
-}
-
-:root[data-accent='blue'] {
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-bright: #7cb0ff;
-  --accent-subtle: rgb(124 176 255 / 0.2);
-}
-:root[data-accent='blue'][data-theme='light'] {
+[data-accent='blue'] {
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
   --accent-bright: #1d4ed8;
-  --accent-subtle: rgb(29 78 216 / 0.12);
+  --accent-subtle: #e8eefd;
 }
-
-:root[data-accent='green'] {
+[data-accent='green'] {
   --accent: #15803d;
-  /* Hover goes DARKER here: the lighter greens drop white text below 4.5:1, and a readable label
-   * matters more than the convention of brightening on hover. */
   --accent-hover: #166534;
-  --accent-bright: #4ade80;
-  --accent-subtle: rgb(74 222 128 / 0.2);
-}
-:root[data-accent='green'][data-theme='light'] {
   --accent-bright: #15803d;
-  --accent-subtle: rgb(21 128 61 / 0.12);
+  --accent-subtle: #e7f6ec;
 }
-
-:root[data-accent='amber'] {
+[data-accent='amber'] {
   --accent: #b45309;
   --accent-hover: #92400e;
-  --accent-bright: #fbbf24;
-  --accent-subtle: rgb(251 191 36 / 0.2);
-}
-:root[data-accent='amber'][data-theme='light'] {
   --accent-bright: #b45309;
-  --accent-subtle: rgb(180 83 9 / 0.12);
+  --accent-subtle: #fdf0dd;
+}
+[data-accent='pink'] {
+  --accent: #be185d;
+  --accent-hover: #9d174d;
+  --accent-bright: #be185d;
+  --accent-subtle: #fce8f0;
+}
+[data-accent='red'] {
+  --accent: #b91c1c;
+  --accent-hover: #991b1b;
+  --accent-bright: #b91c1c;
+  --accent-subtle: #fdeaea;
 }
 
-:root[data-accent='pink'] {
+[data-theme='dark'][data-accent='violet'] {
+  --accent: #7c3aed;
+  --accent-hover: #6d28d9;
+  --accent-bright: #a78bfa;
+  --accent-subtle: #241a46;
+}
+[data-theme='dark'][data-accent='cyan'] {
+  --accent: #0891b2;
+  --accent-hover: #0e7490;
+  --accent-bright: #67e8f9;
+  --accent-subtle: #10303a;
+}
+[data-theme='dark'][data-accent='blue'] {
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-bright: #93b4fd;
+  --accent-subtle: #16233f;
+}
+[data-theme='dark'][data-accent='green'] {
+  --accent: #16a34a;
+  --accent-hover: #15803d;
+  --accent-bright: #4ade80;
+  --accent-subtle: #11301f;
+}
+[data-theme='dark'][data-accent='amber'] {
+  --accent: #d97706;
+  --accent-hover: #b45309;
+  --accent-bright: #fbbf24;
+  --accent-subtle: #332411;
+}
+[data-theme='dark'][data-accent='pink'] {
   --accent: #db2777;
   --accent-hover: #be185d;
   --accent-bright: #f9a8d4;
-  --accent-subtle: rgb(249 168 212 / 0.2);
+  --accent-subtle: #3a1830;
 }
-:root[data-accent='pink'][data-theme='light'] {
-  --accent-bright: #be185d;
-  --accent-subtle: rgb(190 24 93 / 0.12);
-}
-
-/* Red is offered because people ask for it, but it is the one accent that collides with meaning:
- * `--danger` is red, so a red accent makes "interactive" and "destructive" the same colour. The
- * settings UI says so next to the swatch. */
-:root[data-accent='red'] {
+[data-theme='dark'][data-accent='red'] {
   --accent: #dc2626;
   --accent-hover: #b91c1c;
-  --accent-bright: #fca5a5;
-  --accent-subtle: rgb(252 165 165 / 0.2);
+  --accent-bright: #f87171;
+  --accent-subtle: #3a1a1a;
 }
-:root[data-accent='red'][data-theme='light'] {
-  --accent-bright: #b91c1c;
-  --accent-subtle: rgb(185 28 28 / 0.12);
-}
-
-/* ── Density ────────────────────────────────────────────────────────────────────────────────── */
 
 /*
- * Density adjusts the type scale only, not the spacing scale. Spacing lives in Tailwind utility
- * classes across dozens of components; driving it from a variable would mean rewriting all of them
- * and is not worth it for one preference. Smaller text does most of the perceived work anyway.
+ * DENSITY. Two values only, and they move type and leading rather than padding — squeezing padding
+ * alone makes a UI cramped, while a smaller type scale with the same rhythm makes it dense.
  */
-:root[data-density='compact'] {
-  --ui-font-size: 13px;
-  --ui-line-height: 20px;
-}
-
-:root[data-density='comfortable'] {
+[data-density='comfortable'] {
   --ui-font-size: 14px;
-  --ui-line-height: 22px;
+  --ui-line-height: 1.55;
+}
+[data-density='compact'] {
+  --ui-font-size: 13px;
+  --ui-line-height: 1.45;
 }

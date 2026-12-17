@@ -1,5 +1,5 @@
 /**
- * The single JSON file that holds projects, chats, and layout.
+ * The single JSON file that holds projects, chats, and settings.
  *
  * Durability rules, in order of how much they matter:
  *   1. Never write a truncated file — writes go to a temp file and are renamed into
@@ -12,16 +12,17 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_SETTINGS, type AppState, type Chat, type Project } from '@shared/types';
-import { stateDir, statePath } from './platform.js';
+import { appRoot, stateDir, statePath } from './platform.js';
+
+/** The shape this build writes. A file older than this is migrated on read — see `migrate`. */
+const VERSION = 2;
 
 const EMPTY: AppState = {
-  version: 1,
+  version: VERSION,
   lastBrowsedDir: null,
   projects: [],
   chats: [],
-  identities: [],
-  settings: { ...DEFAULT_SETTINGS },
-  layout: {}
+  settings: { ...DEFAULT_SETTINGS }
 };
 
 function isState(v: unknown): v is AppState {
@@ -43,7 +44,7 @@ export function read(): AppState {
     const parsed: unknown = JSON.parse(readFileSync(p, 'utf8'));
     if (!isState(parsed)) throw new Error('not a state file');
     // Tolerate a file written by an older version missing newer fields.
-    cache = { ...EMPTY, ...parsed };
+    cache = migrate({ ...EMPTY, ...parsed });
     return cache;
   } catch {
     // Keep the unreadable file — losing a project list silently is unacceptable.
@@ -57,6 +58,25 @@ export function read(): AppState {
     cache = { ...EMPTY };
     return cache;
   }
+}
+
+/**
+ * Bring a file written by an older build up to date.
+ *
+ * Version 2 is the light-first rebuild. A theme saved before it was chosen for an app that no
+ * longer exists — the dark console with a diff viewer — so the stored preference is reset to the
+ * new default once, and only once. Everything else the user set is left alone, and bumping the
+ * version is what stops the reset from happening again the next time they choose dark.
+ */
+function migrate(state: AppState): AppState {
+  if (state.version >= VERSION) return state;
+  const migrated: AppState = {
+    ...state,
+    version: VERSION,
+    settings: { ...DEFAULT_SETTINGS, ...(state.settings ?? {}), theme: DEFAULT_SETTINGS.theme }
+  };
+  write(migrated);
+  return migrated;
 }
 
 export function write(next: AppState): void {
@@ -75,10 +95,7 @@ export function update<T>(fn: (state: AppState) => T): T {
     ...state,
     projects: [...state.projects],
     chats: [...state.chats],
-    tasks: [...(state.tasks ?? [])],
-    identities: [...(state.identities ?? [])],
-    settings: { ...DEFAULT_SETTINGS, ...(state.settings ?? {}) },
-    layout: { ...state.layout }
+    settings: { ...DEFAULT_SETTINGS, ...(state.settings ?? {}) }
   };
   const result = fn(next);
   write(next);
@@ -87,6 +104,29 @@ export function update<T>(fn: (state: AppState) => T): T {
 
 export function findProject(id: string): Project | undefined {
   return read().projects.find((p) => p.id === id);
+}
+
+/**
+ * The id of the one project nobody imports: this copy of Flight Deck.
+ *
+ * The Chat page talks to Claude about Flight Deck itself, so its working directory is the install. It is
+ * resolved here rather than stored, because the install can move and a stored path would go stale. The `@`
+ * cannot appear in an id made from a folder name, so it can never collide with an imported project.
+ */
+export const SELF_PROJECT_ID = '@flightdeck';
+
+/** An imported project, or Flight Deck's own install for the reserved id. */
+export function resolveProject(id: string): Project | undefined {
+  if (id === SELF_PROJECT_ID) {
+    return {
+      id: SELF_PROJECT_ID,
+      name: 'Flight Deck',
+      path: appRoot(),
+      addedAt: '',
+      defaultPermissionMode: read().settings?.defaultPermissionMode ?? 'acceptEdits'
+    };
+  }
+  return findProject(id);
 }
 
 export function findChat(id: string): Chat | undefined {

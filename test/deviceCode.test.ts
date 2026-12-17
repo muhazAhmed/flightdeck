@@ -138,16 +138,15 @@ test('clearing the terminal clears the code with it', () => {
 });
 
 test('the banner copies on a real press and presses Enter for you', () => {
-  const drawer = readFileSync('client/features/terminal/TerminalDrawer.tsx', 'utf8');
+  const page = readFileSync('client/features/terminal/TerminalPage.tsx', 'utf8');
   // A clipboard write from the pattern match would have no user gesture behind it, and browsers refuse those.
-  assert.match(drawer, /navigator\.clipboard\.writeText\(code\)/);
+  assert.match(page, /navigator\.clipboard\s*\.writeText\(deviceCode\.code\)/);
   // Both outcomes are reported honestly: a toast claiming "copied" when nothing was is worse than no toast.
-  assert.match(drawer, /Could not reach the clipboard/);
+  assert.match(page, /toast\.success\('Code copied'\)/);
+  assert.match(page, /\.catch\(\(err: unknown\) => toast\.error\(/);
   // Enter is what the prompt is waiting for; the CLI then opens the browser through the OS handler.
-  assert.match(drawer, /send\(String\.fromCharCode\(13\)\)/);
-  assert.match(drawer, /Copy and open sign-in/);
-  // And the code stays readable, for typing into a phone.
-  assert.match(drawer, /select-all/);
+  assert.match(page, /const ENTER = String\.fromCharCode\(13\)/);
+  assert.match(page, /send\(ENTER\)/);
 });
 
 test('the URL that arrives in a later chunk is picked up', () => {

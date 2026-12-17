@@ -3,8 +3,6 @@
  * responses, the client to consume them — so a shape can never drift between them.
  */
 
-import { DEFAULT_WORKFLOW_SETTINGS, type Task, type WorkflowSettings } from './workflow';
-
 export type PermissionMode = 'acceptEdits' | 'plan' | 'bypassPermissions';
 
 /**
@@ -35,23 +33,6 @@ export interface Project {
   path: string;
   addedAt: string;
   defaultPermissionMode: PermissionMode;
-  /** Optional command that means "is this project still healthy", e.g. `npm run build`. */
-  verifyCommand?: string;
-  /**
-   * The ref the terminal's fast-forward button uses, remembered per project.
-   *
-   * Absent until it is chosen or guessed: the guess tries `origin/dev` and its usual spellings, because the
-   * workflow this serves is "a pull request landed on dev, bring the trunk up to it". Never inferred silently —
-   * the button shows the ref it will use.
-   */
-  fastForwardRef?: string;
-  /**
-   * Shell commands a workflow task may run in this project without approval, as prefixes.
-   *
-   * Absent means "the check scripts detected in package.json". An empty list is a real choice — nothing may
-   * execute — which is why it is not the same as absent.
-   */
-  workflowCommands?: string[];
 }
 
 export interface Chat {
@@ -67,18 +48,6 @@ export interface Chat {
   model?: string;
   createdAt: string;
   lastMessageAt: string | null;
-}
-
-/**
- * A file handed to a prompt. The agent reads it from `path` with its own Read tool — images
- * included — so an attachment is a path, never an upload into the conversation.
- */
-export interface Attachment {
-  name: string;
-  /** Absolute path on this machine. */
-  path: string;
-  sizeBytes: number;
-  kind: 'image' | 'file';
 }
 
 /** A shell this machine actually has, offered in the terminal's profile picker. */
@@ -132,44 +101,9 @@ export interface UserInfo {
   email: string | null;
 }
 
-/** Who a commit in a given repository would be attributed to, and where that came from. */
-export interface GitIdentity {
-  name: string | null;
-  email: string | null;
-  /** `local` = this repo overrides, `global` = machine default, `none` = git would refuse. */
-  scope: 'local' | 'global' | 'none';
-}
-
-/** A remembered identity, so switching is a click rather than two config commands. */
-export interface SavedIdentity {
-  id: string;
-  label: string;
-  name: string;
-  email: string;
-}
-
-export interface IdentityState {
-  current: GitIdentity;
-  saved: SavedIdentity[];
-}
-
-/** A Claude Code session found on disk that Flight Deck has not adopted yet. */
-export interface DiscoveredSession {
-  sessionId: string;
-  /** The opening human prompt, for recognising which conversation this is. */
-  firstPrompt: string | null;
-  sizeBytes: number;
-  modifiedAt: string;
-  /** Touched in the last few minutes, so probably open in another client. A heuristic —
-   *  there is no reliable liveness signal — and presented as one. */
-  active: boolean;
-}
-
 export type ThemeName = 'dark' | 'light';
 export type AccentName = 'cyan' | 'violet' | 'blue' | 'green' | 'amber' | 'pink' | 'red';
 export type Density = 'comfortable' | 'compact';
-/** `all` confirms every source-control action; `destructive` only the ones with no undo. */
-export type ConfirmLevel = 'all' | 'destructive';
 
 /**
  * User preferences. Persisted server-side in the same state file as projects, so they survive a
@@ -179,9 +113,6 @@ export interface Settings {
   theme: ThemeName;
   accent: AccentName;
   density: Density;
-  confirmLevel: ConfirmLevel;
-  /** Reopen the project that was selected when the app was last closed. */
-  restoreLastProject: boolean;
   /** Terminal profile id from `ShellProfile`; empty means the best one detected. */
   terminalShell: string;
   terminalFontSize: number;
@@ -192,107 +123,24 @@ export interface Settings {
   defaultPermissionMode: PermissionMode;
   /** Hard cap on turns per run, passed as `--max-turns`. 0 means no cap. */
   maxTurns: number;
-  /** Append `Signed-off-by` to commits, using the identity the repo will attribute them to. */
-  commitSignoff: boolean;
-  /** Model that drafts commit messages. Empty means the CLI default. */
-  draftModel: string;
   /** Ask git whether this install is behind its remote. The only reason anything is fetched on startup. */
   checkForUpdates: boolean;
-  /** Set by the client as projects are selected; the seed for `restoreLastProject`. */
-  lastProjectId: string | null;
-  /** The lead prompt, the specialist roles and the tools a workflow task may use. See shared/workflow.ts. */
-  workflow: WorkflowSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  theme: 'dark',
+  theme: 'light',
   accent: 'violet',
   density: 'comfortable',
-  confirmLevel: 'all',
-  restoreLastProject: true,
   terminalShell: '',
   terminalFontSize: 12.5,
   terminalCursorBlink: true,
   defaultModel: '',
   defaultPermissionMode: 'acceptEdits',
   maxTurns: 0,
-  commitSignoff: false,
-  draftModel: '',
-  checkForUpdates: true,
-  lastProjectId: null,
-  workflow: DEFAULT_WORKFLOW_SETTINGS
+  checkForUpdates: true
 };
 
 // ─── Project scripts ─────────────────────────────────────────────────────
-
-export interface ScriptEntry {
-  name: string;
-  /** What the script does, from package.json — shown so a name like `dev:all` is not a guess. */
-  command: string;
-  /** The command to type, already spelled for the project's package manager. */
-  run: string;
-}
-
-export interface ProjectScripts {
-  manager: 'npm' | 'pnpm' | 'yarn' | 'bun';
-  scripts: ScriptEntry[];
-  /** The script that means "start this project", or null when there is none. */
-  suggested: string | null;
-}
-
-// ─── Slash commands ──────────────────────────────────────────────────────
-
-/**
- * A command or skill the user can type.
- *
- * Read off disk from the CLI's own directories, since there is no headless route that lists them. Verified to
- * actually run in `-p` mode before this existed — see server/commands.ts.
- */
-export interface SlashCommand {
-  /** Typed after the slash. Subdirectories namespace with a colon, as the CLI does: `/git:sync`. */
-  name: string;
-  source: 'project' | 'user';
-  /** Skills are invoked the same way but are a different kind of thing, so they are labelled. */
-  kind?: 'skill';
-  description: string;
-  argumentHint?: string;
-  /** Absolute path to the definition, shown as the subtitle so there is no doubt which file runs. */
-  path: string;
-}
-
-// ─── Commit history ──────────────────────────────────────────────────────
-
-export interface HistoryCommit {
-  sha: string;
-  shortSha: string;
-  subject: string;
-  author: string;
-  email: string;
-  at: string;
-  /** Decorations git itself prints: branch and tag names pointing here. Empty when there are none. */
-  refs: string[];
-  /** More than one parent means a merge, which is worth marking rather than rendering as a normal commit. */
-  parents: number;
-}
-
-export interface CommitFile {
-  path: string;
-  /** `A`, `M`, `D`, `R`, or `?` when git did not say. */
-  status: string;
-  insertions: number;
-  deletions: number;
-  /** Set for renames: where the file came from. */
-  from?: string;
-}
-
-export interface CommitDetail extends HistoryCommit {
-  body: string;
-  files: CommitFile[];
-  insertions: number;
-  deletions: number;
-}
-
-// ─── Updates ─────────────────────────────────────────────────────────────
 
 /**
  * Where this install stands against its own remote.
@@ -336,181 +184,6 @@ export interface UpdateStatus {
 }
 
 // ─── Usage (per-project cost and quota) ──────────────────────────────────
-
-/** One finished run, as appended to the usage log. */
-export interface UsageRecord {
-  at: string;
-  projectId: string;
-  chatId: string;
-  model: string | null;
-  numTurns: number;
-  durationMs: number;
-  /** Notional API-equivalent cost, per the CLI. Not money billed on a subscription. */
-  costUsd: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheCreationTokens: number;
-  isError: boolean;
-  denials: number;
-}
-
-export interface UsageTotals {
-  runs: number;
-  turns: number;
-  durationMs: number;
-  costUsd: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheCreationTokens: number;
-  errors: number;
-}
-
-export interface UsageByProject extends UsageTotals {
-  projectId: string;
-  /** Name at report time; a removed project keeps its id so its history is not orphaned. */
-  name: string;
-  /** Share of the period's cost, 0-1. */
-  share: number;
-  lastRunAt: string | null;
-}
-
-export interface UsageByModel extends UsageTotals {
-  model: string;
-  share: number;
-}
-
-export interface UsageByDay extends UsageTotals {
-  /** `YYYY-MM-DD` in local time, since "which day did I do that" is a local question. */
-  day: string;
-}
-
-/**
- * One session as found in Claude Code's own transcripts.
- *
- * Tokens are real; there is deliberately no cost field, because a transcript does not contain one and
- * pricing it here would turn the number people act on into a guess.
- */
-export interface TranscriptSession {
-  sessionId: string;
-  model: string;
-  /** Assistant messages, which is the only run-like unit a transcript offers. */
-  messages: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheCreationTokens: number;
-  firstAt: string | null;
-  lastAt: string;
-}
-
-/** Transcript-derived usage for one project. */
-export interface ProjectTranscriptUsage {
-  projectId: string;
-  name: string;
-  sessions: TranscriptSession[];
-  messages: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  lastAt: string | null;
-  /** True when a session id also appears in a Flight Deck chat, so the two views can be reconciled. */
-  adoptedSessionIds: string[];
-}
-
-/** One run, as the per-project detail table lists it. */
-export interface UsageRunRow {
-  at: string;
-  chatId: string;
-  /** Title at report time, or a marker when the chat has since been deleted. */
-  chatTitle: string;
-  model: string | null;
-  numTurns: number;
-  durationMs: number;
-  costUsd: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheCreationTokens: number;
-  isError: boolean;
-  denials: number;
-}
-
-/** Everything recorded for one project over a period. */
-export interface ProjectUsageReport {
-  projectId: string;
-  name: string;
-  days: number;
-  since: string | null;
-  totals: UsageTotals;
-  models: UsageByModel[];
-  daily: UsageByDay[];
-  /** Newest first, capped — see `RUN_ROW_LIMIT`. */
-  runs: UsageRunRow[];
-  /** Runs in the period beyond the cap, so a truncated table can say so. */
-  omittedRuns: number;
-  /** Cost per chat, so an expensive conversation is findable. */
-  chats: { chatId: string; title: string; runs: number; costUsd: number; lastRunAt: string }[];
-}
-
-export interface UsageReport {
-  /** Days covered, or 0 for everything recorded. */
-  days: number;
-  since: string | null;
-  totals: UsageTotals;
-  projects: UsageByProject[];
-  models: UsageByModel[];
-  daily: UsageByDay[];
-  /** The current quota window, when one is known. */
-  window: {
-    /** Unix seconds the window resets, from the CLI's own rate-limit event. */
-    resetsAt: number | null;
-    rateLimitType: string | null;
-    startedAt: string;
-    totals: UsageTotals;
-    projects: UsageByProject[];
-  };
-}
-
-// ─── Deck (cross-project overview) ───────────────────────────────────────
-
-/**
- * One project's state, as the deck shows it.
- *
- * Everything here is answerable without an agent: git for the branch and counts, the filesystem for
- * how long work has been sitting, and Flight Deck's own chat records for when an agent last ran.
- */
-export interface ProjectOverview {
-  projectId: string;
-  name: string;
-  path: string;
-  /** The folder is gone or is no longer a repository. Everything below is then null. */
-  missing: boolean;
-  branch: string | null;
-  tracking: string | null;
-  ahead: number;
-  behind: number;
-  stagedCount: number;
-  unstagedCount: number;
-  untrackedCount: number;
-  /** Subject and time of HEAD, so a card says what was last done here. */
-  lastCommitSubject: string | null;
-  lastCommitAt: string | null;
-  /** ISO time of the OLDEST uncommitted change — how long work has been sitting, not when you last
-   *  saved. Null when the tree is clean. */
-  dirtySince: string | null;
-  /** ISO time of the most recent message in any chat for this project, or null if never run. */
-  lastAgentRunAt: string | null;
-  /**
-   * Whether this project has a live shell on the server.
-   *
-   * Shells outlive the panel that opened them, so a dev server can be running in a project you have not
-   * looked at all day. This is the one place that fact is visible across every project at once.
-   */
-  shellRunning: boolean;
-  /** git's own words when a repository could not be read. */
-  error: string | null;
-}
 
 /** External tools Flight Deck can use but does not ship. One id per tool, so a page names a capability. */
 export type ToolId = 'gh';
@@ -567,103 +240,16 @@ export interface RepoRef {
   isGitHub: boolean;
 }
 
-/** One open pull request, as the GitHub CLI reports it. */
-export interface PullRequest {
-  number: number;
-  title: string;
-  author: string;
-  head: string;
-  base: string;
-  isDraft: boolean;
-  /** `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED`, or null when nobody has looked yet. */
-  reviewDecision: string | null;
-  additions: number;
-  deletions: number;
-  changedFiles: number;
-  updatedAt: string;
-  url: string;
-}
-
-/** One thing a review raised. `line` is a line in the file as it stands now, or null. */
-export interface ReviewFinding {
-  file: string;
-  line: number | null;
-  severity: 'high' | 'medium' | 'low';
-  title: string;
-  detail: string;
-}
-
-/**
- * What there is to review, before anything is spent finding out.
- *
- * `reason` is set when there is nothing to do — a clean tree, no base branch, unrelated histories — so the UI
- * can say which of those it is rather than offering a button that would burn tokens on an empty diff.
- */
-export interface ReviewContext {
-  branch: string | null;
-  /** The branch this project's pull requests go to, when one could be found. */
-  baseRef: string | null;
-  /** The merge base with `baseRef` — what the change is measured against. */
-  baseSha: string | null;
-  commits: number;
-  changedFiles: number;
-  uncommitted: number;
-  /** New files, which no diff against a commit contains. */
-  untracked: string[];
-  reason: string | null;
-}
-
-/** A finished review. Held in memory only: a review describes the tree as it was. */
-export interface ReviewResult {
-  projectId: string;
-  /** The pull request this reviewed, or null for the project's own branch. */
-  pull: number | null;
-  base: string | null;
-  branch: string | null;
-  startedAt: string;
-  finishedAt: string;
-  summary: string | null;
-  findings: ReviewFinding[];
-  /** The agent's reply verbatim. Kept so a reply we could not parse is still readable. */
-  raw: string;
-  /** False when no findings block could be read — the UI then shows `raw` instead of an empty list. */
-  parsed: boolean;
-  costUsd: number | null;
-  error: string | null;
-}
-
-/** The review stream: the agent's own events, then exactly one `review`. */
-export type ReviewEvent = UiEvent | { type: 'review'; review: ReviewResult };
-
-/** What Flight Deck has written outside your repositories, for the Privacy section. */
-export interface StorageUsage {
-  stateFile: string;
-  attachmentsDir: string;
-  attachmentCount: number;
-  attachmentBytes: number;
-}
-
 export interface AppState {
-  version: 1;
+  /** Bumped when stored data needs a migration on read. 2: the light-first rebuild. */
+  version: number;
   /** Where the add-project picker reopens. Null until the user has browsed once — there
    *  is deliberately no default projects directory (see DECISIONS.md). */
   lastBrowsedDir: string | null;
   projects: Project[];
   chats: Chat[];
-  /** Workflow tasks. Absent in a state file written before the workflow existed. */
-  tasks?: Task[];
-  /** Identities offered in the switcher. Never applied automatically — switching is always
-   *  an explicit act, because it rewrites who authors the next commit. */
-  identities: SavedIdentity[];
   /** Absent in a state file written before settings existed; defaults fill in. */
   settings?: Settings;
-  /** Persisted panel widths, keyed by panel id. */
-  layout: Record<string, number>;
-  /**
-   * The last quota window the CLI reported, so the usage view can bound "this window" after a reload.
-   * Absent until a run has produced a `rate_limit_event`.
-   */
-  lastRateLimit?: { resetsAt: number | null; rateLimitType: string | null; seenAt: string };
 }
 
 // ─── The agent stream, as the client sees it ─────────────────────────────────
@@ -823,116 +409,12 @@ export type UiEvent =
 
 // ─── Git ────────────────────────────────────────────────────────────────────
 
-export interface GitFile {
-  path: string;
-  /** Porcelain-ish status: M, A, D, R, ?, etc. */
-  status: string;
-}
-
-/** A path that could not be staged, and the reason in words the user can act on. */
-export interface SkippedPath {
-  path: string;
-  reason: string;
-}
-
-/** Staging is partial by design: one unstageable path must not sink the whole batch. */
-export interface StageResult {
-  status: GitStatus;
-  skipped: SkippedPath[];
-}
-
-export interface BranchInfo {
-  name: string;
-  current: boolean;
-  /** Upstream in short form (`origin/main`), or null when the branch is local-only. */
-  upstream: string | null;
-  /** Subject of the branch's last commit — the fastest way to tell branches apart. */
-  subject: string;
-  /** Relative commit date, as git formats it. */
-  when: string;
-}
-
-export interface BranchList {
-  current: string | null;
-  local: BranchInfo[];
-  /** Short remote refs (`origin/feature-x`), excluding `origin/HEAD`. */
-  remote: string[];
-  /**
-   * The repository's default branch, from `origin/HEAD` where it is set.
-   *
-   * Used to warn when a fast-forward is about to happen somewhere unexpected — merging into a feature branch by
-   * accident is the mistake worth catching, and only the repository knows which branch is the trunk.
-   */
-  defaultBranch: string | null;
-}
-
-/** Result of a branch mutation: the summary, the new status, and the refreshed list. */
-export interface BranchResult {
-  summary: string;
-  status: GitStatus | null;
-  branches: BranchList;
-}
-
-/** A drafted commit message. Always a suggestion — it lands in the message box for editing and
- *  never triggers a commit. */
-export interface CommitMessageDraft {
-  message: string;
-  /** True when the staged diff was too large to send whole, so the message describes a sample. */
-  truncated: boolean;
-  /** Notional API-equivalent cost, not money billed on a subscription. */
-  costUsd: number | null;
-  model: string | null;
-}
-
-/** Result of fetch / pull / push. `summary` is git's own human-readable output. */
-export interface RemoteResult {
-  summary: string;
-  status: GitStatus;
-}
-
-export interface StashEntry {
-  index: number;
-  /** `stash@{0}` — git's own ref, used for pop. */
-  ref: string;
-  subject: string;
-  /** Relative time, as git formats it ("2 hours ago"). */
-  when: string;
-}
-
-export interface GitStatus {
-  branch: string | null;
-  /** Upstream ref (`origin/main`), or null when the branch has never been pushed. */
-  tracking: string | null;
-  ahead: number;
-  behind: number;
-  staged: GitFile[];
-  unstaged: GitFile[];
-  untracked: GitFile[];
-}
-
-// ─── Filesystem browsing (add-project picker) ───────────────────────────────
-
 export interface DirEntry {
   name: string;
   path: string;
   isDir: boolean;
   /** True when the directory is itself a git repo — the picker highlights these. */
   isRepo: boolean;
-}
-
-/** One changed line in a parsed unified diff. */
-export interface DiffLine {
-  kind: 'add' | 'del' | 'context' | 'meta';
-  /** Line number in the pre-image, null for additions. */
-  oldNumber: number | null;
-  /** Line number in the post-image, null for deletions. */
-  newNumber: number | null;
-  text: string;
-}
-
-export interface DiffHunk {
-  header: string;
-  lines: DiffLine[];
 }
 
 export interface BrowseResult {

@@ -1,46 +1,57 @@
 # Working on Flight Deck
 
 Instructions for any Claude session building this project. Read
-[SPEC.md](./SPEC.md) for architecture, [FEATURES.md](./FEATURES.md) for scope,
+[SPEC.md](./SPEC.md) for architecture, [FEATURES.md](./FEATURES.md) for what exists and what does not,
 [DESIGN.md](./DESIGN.md) for the visual system, [API.md](./API.md) for contracts, and
 [DECISIONS.md](./DECISIONS.md) for why things are the way they are.
 
 ## What this is
 
-A local, single-user console for working on ~20 repos at once: pick a project, chat with
-Claude about it, review the diff, commit. Runs on `localhost`. No auth, no deploy, no
-database.
+A local, single-user console for building and running your own development workflows across the
+repositories you import. Runs on `localhost`. No auth, no deploy, no database.
+
+Five pages behind one sidebar: **Workflows** (the landing page), **Projects**, **Chat**, **Terminal**,
+**Settings**.
+
+Be exact about how far it has got. A workflow is a graph stored as one JSON file. The Workflows page lists,
+creates and deletes them. **The node editor and the runner are not built yet** — there is no canvas and
+nothing executes a workflow. Do not write code, comments or docs that assume either exists.
 
 ## Stack
 
-- **Vite + React + TypeScript** (client) · **Fastify** (server) · one repo, two dev
-  processes
-- **Tailwind v4** with CSS-variable tokens · **shadcn/ui** (15 components, listed in
-  DESIGN.md) · **sonner** for toasts
-- **`simple-git`** for git reads and staging · **`server/git-exec.ts`** (direct `spawn`) for
-  remote and config operations — simple-git blocks inherited `GIT_ASKPASS`/`GIT_EDITOR`, see
-  DECISIONS.md · **`node-pty` + `xterm.js`** over a WebSocket for the terminal (lazy chunk)
-- **No Monaco.** Diffs are parsed by `client/features/changes/parseDiff.ts` (pure,
-  tested) and rendered with our own tokens — see DECISIONS.md
-- Agent = the **`claude` CLI headless**, spawned per chat
+- **Vite + React 19 + TypeScript** (client) · **Fastify** (server) · one repo, two dev processes
+- **Tailwind v4** with CSS-variable tokens (`client/styles/tokens.css`, `themes.css`) · **sonner** for toasts ·
+  a handful of Radix primitives (dialog, dropdown, collapsible, tooltip) · **Zustand** for the one piece of
+  global client state (`client/store/workspace.ts`)
+- **`server/git-exec.ts`** (direct `spawn`, argv arrays) for the git that is still read: the self-update check
+  and the global git identity behind `GET /api/user`. simple-git blocks inherited `GIT_ASKPASS`/`GIT_EDITOR`
+  (DECISIONS.md), and nothing imports it any more even though it is still listed in `package.json` — drop it
+  or use it, but do not assume it is the git layer
+- **`node-pty` + `xterm.js`** over a WebSocket for the terminal (lazy chunk)
+- Agent = the **`claude` CLI headless**, one process per chat turn
+- Storage: `~/.flightdeck/state.json` (projects, chats, settings) and `~/.flightdeck/workflows/<uuid>.json`
+  (one file per workflow). No database.
 
 ## Hard rules
 
 1. **Never hardcode a color.** Every color comes from a token in DESIGN.md. If a value
    you need does not exist, add the token — do not inline a hex.
-2. **Green and red are semantic only.** Added/succeeded and removed/failed. The accent is
-   therefore never one of them — it ships as violet, with six alternatives in Settings. A decorative
-   green anywhere is a bug.
+2. **Green and red are semantic only.** Added/succeeded and removed/failed. The accent therefore defaults to
+   violet; green and red exist as accent choices in Settings only because people ask for them, and picking
+   one costs you the distinction. A decorative green anywhere else is a bug.
 3. **Never `setState` per streamed chunk.** Accumulate in a ref, flush on
    `requestAnimationFrame`. This is the difference between smooth and unusable.
 4. **Never "Something went wrong."** Surface the real `git`/`claude` stderr, verbatim,
    with a copy button. Errors carry `{message, detail, code}`.
-5. **Git paths resolve server-side from `projectId`.** A path from the client is never
-   passed to `simple-git` or a spawn.
-6. **The agent never commits, pushes, or switches branches.** It edits the working tree;
-   the human reviews and commits. No `push` and no `reset --hard` route exists, and the only merge
-   that exists is `--ff-only` — it moves a branch pointer or refuses, so it cannot conflict, cannot
-   invent a merge commit and cannot lose work. A merge that would create a commit stays in a terminal.
+5. **Git paths resolve server-side from a project id.** A path from the client is never passed to
+   `simple-git` or a spawn. The same applies to workflows: ids are generated server-side and a request-supplied
+   id is only ever matched against a UUID pattern, never joined into a path unchecked.
+6. **The agent never commits, pushes, or switches branches.** It edits the working tree; the human reviews and
+   commits. No `push` or `reset --hard` route exists. The one fast-forward that exists is the self-update
+   (`server/update.ts`), which is `--ff-only` on Flight Deck's own install and refuses on a dirty tree or a
+   divergence. *Open question:* the intended workflow example ends in "push to GitHub and update the ticket",
+   which this rule forbids. That is unresolved and awaiting the owner's decision — see DECISIONS.md, "Workflow
+   outputs vs. the no-push rule". Until it is decided, this rule stands unchanged.
 7. **No new dependency without a reason in the commit message.** This tool should stay
    small enough to understand in one sitting.
 8. **No machine, client or personal name anywhere.** Not in code, not in a comment, not in a fixture, not in a
@@ -56,47 +67,58 @@ database.
 ## Conventions
 
 - **Structure:** `client/` (React), `server/` (Fastify), `shared/` (types used by both).
-  Server code that spawns anything lives in `server/agent.ts` and `server/pty.ts` —
-  nowhere else. A workflow task is run by `server/tasks.ts`, which calls `agent.ts`; what a task may do
-  is decided in `server/workflow.ts`, as argv, and nowhere else.
-- **Types are shared, not duplicated.** UI event and API shapes live in `shared/types.ts`
-  and are imported by both halves.
+  - `client/app/` shell and sidebar · `client/features/{workflows,projects,chat,terminal,settings,tools,updates}/`
+    one folder per page or concern · `client/shared/ui/` the six primitives (Button, IconButton, ConfirmDialog,
+    EmptyState, Skeleton, PageHeader) · `client/hooks/`, `client/lib/`, `client/store/`, `client/styles/`
+  - `server/routes/` one file per route group: `projects`, `workflows`, `chats`, `settings`, `tools`, `update`,
+    `terminal`, `user`. Wired in `server/index.ts`; nothing else is registered.
+- **Spawning lives in two files.** Anything that starts the `claude` CLI is in `server/agent.ts`; anything that
+  starts a shell is in `server/pty.ts`. (`server/git-exec.ts`, `server/tools.ts` and `server/update.ts` spawn
+  `git`/`gh` for short reads; they never start an agent or a shell.)
+- **Types are shared, not duplicated.** UI event and API shapes live in `shared/types.ts`; the workflow shape
+  lives in `shared/workflows.ts`. Both halves import them.
 - **Server modules are thin and testable.** Stream parsing (NDJSON → UI events) is a pure
   function over lines; test it against `docs/stream-sample.jsonl`.
 - **No barrel files.** Import from the module that defines the thing.
 - **Components:** one per file, named export, colocated with nothing else. Hooks in
-  `client/hooks/`.
-- **State:** local React state and a small store (Zustand if one is needed). No Redux, no
-  React Query — this is one machine and a handful of endpoints.
+  `client/hooks/` (or beside the feature that owns them).
+- **State:** local React state and one small Zustand store. No Redux, no React Query — this is one machine and
+  a handful of endpoints. Server data is fetched where it is used, not mirrored into the store.
+- **Navigation:** `view` in the workspace store (`'workflows' | 'projects' | 'chat' | 'terminal' | 'settings'`),
+  not a router. One field, so two pages can never be open at once.
 - **Comments explain *why*.** The what is in the code. Non-obvious constraints (the rAF
   batching, the PTY disposal, the `--verbose` requirement) deserve a sentence.
 
 ## Verify before saying done
 
 ```bash
-npm run typecheck      # tsc --noEmit, both halves
-npm run lint
-npm run build
+npm run typecheck                                  # tsc --noEmit, both halves
+npm run build                                      # vite build
+npx tsx --test test/*.test.ts test/*.test.tsx      # same as `npm test`
 ```
 
+There is **no `npm run lint` script**. Do not tell anyone to run one.
+
 Anything touching the agent stream must also be exercised against a real run, not only
-the sample file. Anything touching git must be tried on a throwaway repo, never on one of the user's real
+the sample file. Anything touching git must be tried on a scratch repo, never on one of the user's real
 project repos — those are live client work.
 
 ## Do not
 
-- Do not add Next.js, an ORM, a state-management framework, or a component library
-  beyond shadcn.
+- Do not add Next.js, an ORM, a state-management framework, or a component library. The UI primitives are our
+  own six in `client/shared/ui/`.
 - Do not add smooth-scrolling libraries (Lenis, Locomotive). They fight virtualisation
   and native scroll.
 - Do not animate per-token text, or add spring/bounce motion anywhere.
 - Do not introduce a `manual` permission mode until an approval channel is verified to
   exist (see API.md — this CLI has no `--permission-prompt-tool`).
-- Do not build agent routing. The Workflow view hands a task to **one** `claude` session and gives it
-  specialist roles as `--agents` definitions; the CLI's own delegation does the rest, and Flight Deck
-  only shows it. No message bus between agents, no orchestrator process of our own, no worktrees or
-  per-agent branches, no scheduled or remote runs. That was the previous attempt; see DECISIONS.md —
-  "Workflow: delegation inside one session" for exactly where the line is.
+- Do not build agent routing. Flight Deck runs **one `claude` session per task** and shows what it does. No
+  orchestrator process of our own, no message bus between agents, no worktrees or per-agent branches, no
+  scheduled or remote runs. A previous attempt at that is why this line exists; see DECISIONS.md. If the
+  workflow runner is built, a step that needs an agent hands it to one session and waits — it does not become
+  a scheduler.
+- Do not put a database behind workflows. They are files on purpose (DECISIONS.md).
+- Do not describe the workflow editor or runner as existing until they do.
 - Do not run experiments against the user's real project repos while developing Flight
   Deck itself. Create a scratch repo.
 

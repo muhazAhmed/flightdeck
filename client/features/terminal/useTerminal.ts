@@ -3,9 +3,8 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import type { TerminalServerMessage } from '@shared/types';
-import { useWorkspace } from '@/store/workspace';
+import { http } from '@/lib/http';
 import { detectDeviceCode, type DeviceCode } from './deviceCode';
-import { isStalePrompt } from './stalePrompt';
 
 export interface TerminalStatus {
   state: 'connecting' | 'ready' | 'exited' | 'error';
@@ -16,15 +15,6 @@ export interface TerminalStatus {
   restored: boolean;
   message: string | null;
 }
-
-/**
- * What a shell reads as "the user pressed Enter".
- *
- * Built from its code point on purpose: written as a literal in a template string it is an invisible control
- * character, and the first tool to normalise line endings turns it into CRLF or removes it — after which a queued
- * command is typed into the prompt and never runs.
- */
-const ENTER = String.fromCharCode(13);
 
 /**
  * How much recent output is kept for pattern-matching.
@@ -41,7 +31,7 @@ function token(name: string): string {
 }
 
 /**
- * xterm.js wired to a WebSocket, living for as long as the drawer is open.
+ * xterm.js wired to a WebSocket, living for as long as the Terminal page is mounted.
  *
  * WHY A HOOK AND NOT A COMPONENT: an xterm instance is imperative and expensive — it owns a canvas, a
  * WebGL context and a resize observer. Creating it inside a component body would make every parent
@@ -58,15 +48,12 @@ export interface TerminalAppearance {
 }
 
 export function useTerminal(
-  projectId: string | null,
   shellId: string | null,
   appearance: TerminalAppearance,
   /**
    * Called when the shell has gone quiet after producing output.
    *
-   * A `git merge`, `checkout`, `commit` or `pull` typed in here changes exactly the state the Changes panel
-   * shows, and nothing else would tell it. Parsing the input to spot git commands is not worth attempting —
-   * arrow keys, history and aliases all defeat it — so any output settling counts, and the listener debounces.
+   * Optional hook for a listener that wants to know the shell is active. Any output counts, and the listener debounces.
    */
   onSettled?: () => void
 ) {
@@ -74,10 +61,6 @@ export function useTerminal(
   const terminalRef = useRef<Terminal | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
-
-  const pendingCommand = useWorkspace((s) => s.pendingCommand);
-  const clearPendingCommand = useWorkspace((s) => s.clearPendingCommand);
-  const branchSwitch = useWorkspace((s) => s.branchSwitch);
 
   /**
    * A device-code login waiting to be completed, when the shell has printed one.
@@ -108,7 +91,7 @@ export function useTerminal(
       fit.fit();
     } catch {
       // fit throws while the container is display:none or zero-height, which happens on the frame
-      // the drawer opens.
+      // the page is first shown.
       return;
     }
     if (socket?.readyState === WebSocket.OPEN) {
@@ -127,7 +110,7 @@ export function useTerminal(
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || !projectId) return;
+    if (!container) return;
     const initial = appearanceRef.current;
 
     const terminal = new Terminal({
@@ -141,10 +124,10 @@ export function useTerminal(
       theme: {
         /* Fallbacks match tokens.css, for the frame before the stylesheet has applied. Kept in step with it
            when the palette was punched up — a stale fallback here shows the old theme for one paint. */
-        background: token('--bg-base') || '#0d1017',
-        foreground: token('--text-primary') || '#f2f5fa',
+        background: token('--term-bg') || '#11141b',
+        foreground: token('--term-fg') || '#e6e9f0',
         cursor: token('--accent-bright') || '#b69dff',
-        selectionBackground: token('--accent-subtle') || 'rgba(139,92,246,0.28)'
+        selectionBackground: token('--term-selection') || '#2d3850'
       },
       allowProposedApi: true
     });
@@ -169,7 +152,7 @@ export function useTerminal(
     // The shell id is part of the connection, not a message: a PTY's program is fixed at spawn, so
     // switching profiles means a new socket — which is exactly what the effect below does when
     // `shellId` changes.
-    const query = new URLSearchParams({ projectId });
+    const query = new URLSearchParams();
     if (shellId) query.set('shell', shellId);
     const socket = new WebSocket(
       `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/terminal?${query.toString()}`
@@ -278,7 +261,7 @@ export function useTerminal(
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'input', data }));
     });
 
-    // The drawer is resizable, so the size changes for reasons unrelated to the window.
+    // Also fires when the page is revealed after being display:none, which is what refits it.
     const observer = new ResizeObserver(() => syncSize());
     observer.observe(container);
 
@@ -286,7 +269,7 @@ export function useTerminal(
       observer.disconnect();
       input.dispose();
       // Close the socket first: the server disposes the shell on close, so this is what stops a
-      // process from outliving the drawer.
+      // process from outliving the page (the server now keeps the shell and replays it on reattach).
       try {
         socket.close();
       } catch {
@@ -300,7 +283,7 @@ export function useTerminal(
     // Changing the shell tears the whole terminal down and builds a new one. Reusing the xterm
     // instance would leave the previous shell's output above a new prompt, which reads as one broken
     // session rather than two.
-  }, [projectId, shellId, syncSize]);
+  }, [shellId, syncSize]);
 
   /**
    * Appearance changes mutate the live instance instead of re-running the effect above.
@@ -319,72 +302,21 @@ export function useTerminal(
   }, [appearance.fontSize, appearance.cursorBlink, syncSize]);
 
   /**
-   * Type a queued command once the shell is ready.
+   * Kill the shell.
    *
-   * Sent as input rather than run server-side, deliberately: the point of this button is that the output lands in
-   * your terminal and `Ctrl+C` stops it, exactly as if you had typed it. That is the opposite trade-off from the
-   * build trigger, which must not go through a shell — there the command is fixed and its result is a git state; here
-   * the command is a long-running process whose log you want to watch.
-   *
-   * Cleared as soon as it is written, so a re-render cannot type it twice.
-   */
-  useEffect(() => {
-    if (!pendingCommand || status.state !== 'ready') return;
-    const socket = socketRef.current;
-    if (socket?.readyState !== WebSocket.OPEN) return;
-
-    socket.send(JSON.stringify({ type: 'input', data: pendingCommand + ENTER }));
-    clearPendingCommand();
-    terminalRef.current?.focus();
-  }, [pendingCommand, status.state, clearPendingCommand]);
-
-  /**
-   * Redraw the prompt after a branch switch made from the Changes panel.
-   *
-   * REPORTED FROM USE: switching there left the terminal's prompt reading the old branch, which looks like the
-   * switch did not happen. Pressing Enter is the only thing that makes a shell print a new prompt, so that is
-   * what this does — but only when `isStalePrompt` says it is an empty prompt showing the old name. A running
-   * dev server or a half-typed command is left alone.
-   *
-   * `seenSwitch` starts at whatever was in the store at mount: a switch made before this terminal opened is
-   * not replayed into it.
-   */
-  const seenSwitch = useRef(branchSwitch?.seq ?? 0);
-  useEffect(() => {
-    if (!branchSwitch || branchSwitch.seq === seenSwitch.current || status.state !== 'ready') return;
-    seenSwitch.current = branchSwitch.seq;
-    if (branchSwitch.projectId !== projectId) return;
-
-    const terminal = terminalRef.current;
-    const socket = socketRef.current;
-    if (!terminal || socket?.readyState !== WebSocket.OPEN) return;
-
-    const buffer = terminal.buffer.active;
-    const row = buffer.baseY + buffer.cursorY;
-    const cursorLine = buffer.getLine(row)?.translateToString(true) ?? '';
-    const lineAbove = buffer.getLine(row - 1)?.translateToString(true) ?? '';
-    if (!isStalePrompt(lineAbove, cursorLine, buffer.cursorX, branchSwitch.from)) return;
-
-    socket.send(JSON.stringify({ type: 'input', data: ENTER }));
-  }, [branchSwitch, status.state, projectId]);
-
-  /**
-   * Kill this project's shell.
-   *
-   * Needed because a closing socket now only detaches: without this there would be no way to stop a wedged shell
+   * Needed because a closing socket only detaches: without this there would be no way to stop a wedged shell
    * short of restarting the server. The socket is left alone — the server reports the exit through it.
+   * An HTTP call rather than a socket message so it works while the socket is down or reconnecting.
    */
-  const stop = useCallback(() => {
-    const socket = socketRef.current;
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'stop' }));
+  const stop = useCallback(async () => {
+    await http.post('/api/terminal/stop');
   }, []);
 
   /**
    * Type something into the shell on the user's behalf.
    *
    * Used by the device-code banner to press Enter, which is what a `gh auth login` prompt is waiting for. Not a
-   * general-purpose door: everything else goes through the queue in the store, which exists so a command can be
-   * requested before the socket is open.
+   * general-purpose door: nothing else should type on the user's behalf.
    */
   const send = useCallback((data: string) => {
     const socket = socketRef.current;
@@ -405,5 +337,5 @@ export function useTerminal(
     setDeviceCode(null);
   }, []);
 
-  return { containerRef, status, focus, clear, stop, send, syncSize, deviceCode, dismissDeviceCode, ENTER };
+  return { containerRef, status, focus, clear, stop, send, syncSize, deviceCode, dismissDeviceCode, };
 }

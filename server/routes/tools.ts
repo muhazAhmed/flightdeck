@@ -8,6 +8,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ToolStatus } from '@shared/types';
 import * as tools from '../tools.js';
+import { badRequest } from '../errors.js';
 
 export async function toolRoutes(app: FastifyInstance): Promise<void> {
   /**
@@ -23,12 +24,10 @@ export async function toolRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Body: { token?: string } }>('/api/tools/gh/login', async (req, reply) => {
     const token = typeof req.body?.token === 'string' ? req.body.token : '';
     const result = await tools.ghLoginWithToken(token);
+    // Through `badRequest` like every other failure: the client reads `body.error`, and a bare
+    // top-level object was invisible to it — a refused token showed as a naked status line.
     if (!result.ok) {
-      return reply.code(400).send({
-        message: 'GitHub refused that token.',
-        detail: result.detail,
-        code: 'GH_LOGIN_FAILED'
-      });
+      return badRequest(reply, 'GitHub refused that token.', 'GH_LOGIN_FAILED', result.detail ?? undefined);
     }
     return tools.read({ refresh: true });
   });

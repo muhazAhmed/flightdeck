@@ -56,7 +56,7 @@ export function AddProjectDialog({ open, onOpenChange, onAdd }: AddProjectDialog
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/60" />
+        <Dialog.Overlay className="fixed inset-0 bg-scrim" />
         <Dialog.Content
           className={cn(
             'fixed top-1/2 left-1/2 flex max-h-[80vh] w-[min(640px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col',

@@ -1,114 +1,103 @@
 /*
  * Design tokens. Every colour in the app resolves to one of these — a hex literal in a
- * component is a bug (CLAUDE.md rule 1). Dark is the only shipped theme, but defining
- * everything as variables here means a light theme is a second block, not a refactor.
+ * component is a bug (CLAUDE.md rule 1).
  *
- * Green and red are reserved for diff and status semantics. The accent is never one of them, so a
- * highlight in the diff viewer can never be mistaken for an interactive affordance — it defaults to
- * violet, with six alternatives in Settings.
+ * LIGHT IS THE DEFAULT. Flight Deck is a workbench you keep open all day beside an editor, and the
+ * thing it mostly shows is a canvas: workflows, cards, text. A white ground gives those the most
+ * contrast and the least noise. Dark is a second block in themes.css, not a different design.
+ *
+ * Green and red are reserved for status semantics, so a "succeeded" badge can never be mistaken for
+ * an interactive affordance. The accent defaults to violet.
  */
 :root {
   /*
-   * SURFACES. Near-black (#0A0A0B) read as a dead void and made every panel edge disappear;
-   * these are lifted into slate with a slight blue cast, which is what gives a dark UI depth.
-   * Each step is a visible increment, so a card on a panel on the app background reads as three
-   * distinct planes without needing shadows.
-   *
-   * Deepened once already, on the report that the whole app "looks a little dull". The punch of a
-   * dark UI comes from the distance between the ground and everything on it — not from tinting the
-   * panels, which only muddies them.
+   * SURFACES, in order of elevation. The ground is a hair off-white so that a white card on it
+   * reads as a card without needing a shadow to say so — the two-step separation does the work,
+   * and shadows are then free to mean real elevation (menus, dialogs) and nothing else.
    */
-  --bg-base: #0d1017;
-  --surface-1: #141822;
-  --surface-2: #1b2130;
-  --surface-3: #252d3f;
+  --bg-base: #f7f8fa;
+  --surface-1: #ffffff;
+  --surface-2: #f1f3f7;
+  --surface-3: #e7eaf0;
 
-  /* Raised with the surfaces: a border invisible against its panel is a border doing no work. */
-  --border-subtle: #2a3242;
-  --border: #3a4459;
+  /* Hairlines. `--border-subtle` divides things already grouped by space; `--border` outlines a
+   * control the user can hit, and clears 3:1 against both the ground and a white card. */
+  --border-subtle: #e9ecf1;
+  --border: #d3d8e2;
 
   /*
-   * TEXT. Measured against `--surface-1`: primary 16.2:1, secondary 8.7:1, muted 4.6:1.
-   * Muted used to sit near the 3:1 floor for non-essential text and now clears the 4.5:1 body
-   * threshold as well, which is most of what made the old palette feel washed out.
+   * TEXT, measured against `--surface-1`: primary 16.8:1, secondary 8.1:1, muted 4.6:1.
+   * Muted clears the 4.5:1 body threshold rather than the 3:1 incidental-text floor, because in a
+   * light UI the muted step is where timestamps and paths live and those get read.
    */
-  --text-primary: #f2f5fa;
-  --text-secondary: #adb6c6;
-  --text-muted: #78829a;
+  --text-primary: #13161d;
+  --text-secondary: #4d5564;
+  --text-muted: #6b7384;
 
   /*
-   * ACCENT. Two jobs, two values. `--accent` is a FILL that carries white text, so it has to be
-   * dark enough for it: white on #7C3AED is 5.7:1. `--accent-bright` is for marks ON dark surfaces
-   * — icons, links, focus rings — where the requirement is the opposite, and #B69DFF is 7.8:1
-   * against a panel.
-   *
-   * VIOLET RATHER THAN CYAN by default, which is a change: the cyan fill (#0E7490) is dark and
-   * low-chroma, and a screen full of it reads as tired. Violet keeps the property the accent was
-   * chosen for — it can never be mistaken for a diff's green or red — while being a colour with
-   * some life in it. Cyan is still one keystroke away in Settings, along with five others.
-   *
-   * HOVER GOES DARKER, like green's. #8B5CF6 is the obvious "brighter on hover" choice and it
-   * measures 4.23:1 with white, i.e. an unreadable label. A readable button matters more than the
-   * convention.
+   * ACCENT. Three jobs, three values. `--accent` is a FILL carrying `--accent-fg` text (white on
+   * #6d28d9 is 7.0:1). `--accent-bright` is the accent as INK on a light surface — the same hue,
+   * used for links, active icons and selected rails, at 7.0:1 on white. `--accent-subtle` is the
+   * wash behind a selected row, light enough that primary text on it still clears 4.5:1.
    */
-  --accent: #7c3aed;
-  --accent-hover: #6d28d9;
-  --accent-bright: #b69dff;
+  --accent: #6d28d9;
+  --accent-hover: #5b21b6;
+  --accent-bright: #6d28d9;
   --accent-fg: #ffffff;
-  /* 0.14 was almost invisible on the deeper ground; a selected row has to be obvious at a glance. */
-  --accent-subtle: rgb(139 92 246 / 0.2);
-
-  /* MARKS: bright, for text and icons on a dark surface. Amber lifted from #F59E0B to 10.6:1. */
-  --success: #22c55e;
-  /*
-   * #EF4444 measured 4.27:1 on `--surface-2` and 3.66:1 on `--surface-3` — under the body floor on
-   * two of the three planes it is used on, which was true before the palette was punched up and had
-   * never been measured against anything but surface-1. This clears all three at 5.9 / 5.3 / 4.6.
-   */
-  --danger: #ff5c5c;
-  --warn: #fbbf24;
-  /* Sky rather than violet, now that violet is the default accent: a notice must never read as one. */
-  --info: #38bdf8;
+  --accent-subtle: #f1ecfe;
 
   /*
-   * FILLS: dark enough to carry a white label, for badges and filled chips. Same split as the
-   * accent — a colour bright enough to read as an icon cannot also sit behind white text. Each is
-   * measured with white: success 5.0:1, warn 5.0:1, info 5.9:1, danger 4.8:1.
+   * SEMANTIC. Ink values, dark enough to read as text on a light surface; the `--fill-*` pair is
+   * the tint behind them. Never used decoratively — green means succeeded or added, red means
+   * failed or removed, and nothing else in the app may borrow them.
    */
-  --fill-success: #15803d;
-  --fill-warn: #b45309;
-  --fill-info: #0369a1;
-  --fill-danger: #dc2626;
-
-  /* Stronger again: on the deeper ground a 0.16 tint stopped reading as a diff at all. */
-  --diff-add-bg: rgb(34 197 94 / 0.22);
-  --diff-add-gutter: #22c55e;
-  --diff-del-bg: rgb(239 68 68 / 0.22);
-  --diff-del-gutter: #ff5c5c;
-  /* Word-level emphasis inside a changed line. Deliberately the same hue as the row it sits on, at
-     roughly twice the alpha: the row already says "added", and this says "here". A different hue
-     would read as a third kind of change. */
-  --diff-add-word: rgb(34 197 94 / 0.5);
-  --diff-del-word: rgb(239 68 68 / 0.5);
-
-  --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.55);
+  --success: #15803d;
+  --warn: #b45309;
+  --danger: #b91c1c;
+  --info: #1d4ed8;
+  --fill-success: #e7f6ec;
+  --fill-warn: #fdf0dd;
+  --fill-danger: #fdeaea;
+  --fill-info: #e8eefd;
 
   /*
-   * TYPOGRAPHY. Both faces are self-hosted (see styles/index.css) so rendering never depends on
-   * what is installed and the app works offline.
-   *
-   * Geist is the UI face: drawn for interfaces, even-width, and it holds its shape at 14px where
-   * a humanist face like Ubuntu goes soft. Alternatives are installed and switching is a one-line
-   * change here — `'Plus Jakarta Sans Variable'` is the rounder option if Geist reads too neutral.
+   * THE TERMINAL IS DARK, in both themes, and that is deliberate rather than an oversight. Shells
+   * emit ANSI colours chosen by other people for a dark background; rendering them on white makes
+   * yellow and cyan illegible and nothing in our control fixes it. So the terminal is a dark
+   * instrument panel inset into a light app, and these are its own tokens.
    */
-  --font-ui: 'Geist Variable', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --term-bg: #11141b;
+  --term-fg: #e6e9f0;
+  --term-muted: #8b94a7;
+  --term-selection: #2d3850;
 
-  /* Overridden by [data-density]; see themes.css. */
-  --ui-font-size: 14px;
-  --ui-line-height: 22px;
+  /*
+   * ELEVATION. One light direction, low opacity, tinted with the neutral's blue cast rather than
+   * neutral black — a grey shadow on a warm-free light palette looks like dirt.
+   */
+  /* The wash behind a dialog. Tinted with the neutral's blue cast and kept light: on a white app a
+   * heavy black scrim reads as the lights going out. */
+  --scrim: rgb(16 24 40 / 0.28);
 
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04);
+  --shadow-raise: 0 2px 8px rgb(16 24 40 / 0.06), 0 1px 2px rgb(16 24 40 / 0.04);
+  --shadow-popover: 0 12px 32px rgb(16 24 40 / 0.12), 0 2px 6px rgb(16 24 40 / 0.06);
+
+  /*
+   * TYPE. Geist for UI — a grotesque with unambiguous digits and a tight, engineered feel that
+   * suits a tool. JetBrains Mono anywhere `1`/`l` or `0`/`O` must be told apart.
+   */
+  --font-ui: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* RADIUS. One family: 10px for cards and panels, 8px for controls inside them, 6px for the
+   * smallest chips. A nested radius is always the outer one minus its padding. */
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-chip: 6px;
+
+  /* MOTION. Short, linear-ish, and never springy — this is an instrument, not a toy. */
   --duration-fast: 120ms;
-  --duration-panel: 200ms;
+  --duration-panel: 180ms;
   --ease-panel: cubic-bezier(0.2, 0, 0, 1);
 }

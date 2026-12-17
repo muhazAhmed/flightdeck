@@ -1,42 +1,43 @@
 # Flight Deck
 
-A local, single-user console for working on many projects at once: pick a project,
-talk to Claude about it, review what changed, commit. One window instead of twenty
-VS Code windows.
+A local, single-user console for building and running your own development workflows across the
+repositories you import. One window, one sidebar, five pages.
 
 Not deployed. Not multi-user. No auth. Runs on `localhost` on one machine.
+
+**Status, plainly:** the app shell, project import, a Claude chat, a universal terminal and settings are
+built. A workflow is a graph stored as a JSON file, and the Workflows page can list, create and delete
+them. **The node editor and the runner are not built.** Everything below about what a workflow will *do*
+is intent recorded in `shared/workflows.ts`, not behaviour.
 
 ---
 
 ## Why this exists
 
-VS Code is good at one project at a time. With ~20 repos on disk (the author keeps
-them under one parent folder; the tool assumes nothing about where yours live),
-the cost is not the editing — it is the *switching*: a window per project, a chat per
-window, and no memory of what the last conversation about that repo was.
+The author works across ~20 repositories and a handful of outside systems (an admin portal, a ticket
+tracker, GitHub). The repeated cost is not the editing, it is the same multi-step routine done by hand
+every time: take a ticket, change a repo, check it, report back. Flight Deck is where that routine is
+meant to be drawn once and run on demand, against the repos you have imported.
 
-Flight Deck keeps the projects, their conversations, and their diffs in one place.
+An earlier version of this tool was a git client with a chat attached (changes panel, diff viewer, commit
+box, PR review, usage and a cross-project deck). It was rebuilt around workflows and those views were
+removed; the reasoning is in DECISIONS.md, "The rebuild".
 
-**Explicit non-goal:** replacing VS Code. Editing still happens in the editor (or by
-the agent). Flight Deck is a control surface — chat, review, commit.
+**Explicit non-goals:** replacing VS Code, being a git client, being a hosted service.
 
 ---
 
 ## Why there is a server at all
 
-There is no separate backend service. There is one app with two halves:
+One app, two halves:
 
 - **Browser half** — React. Renders everything.
-- **Node half** — Fastify. Does the things a browser physically cannot: spawn `claude`,
-  run `git`, read a project folder, open a PTY.
+- **Node half** — Fastify. Does what a browser cannot: spawn `claude`, open a PTY, read and write
+  `~/.flightdeck/`, browse folders for the project picker, run `git`/`gh` for short reads.
 
-No database, no deploy target, no port to expose. In dev it is two processes (Vite +
-Fastify); in "production" the built static files are served by Fastify itself, so
-running Flight Deck is one command and a `localhost` tab.
-
-The only alternative shape is Electron/Tauri — the same Node half wrapped in a desktop
-window. That is what the previous attempt was, and its native-module rebuild pain is
-exactly what this avoids.
+No database, no deploy target, no port to expose. In dev it is two processes (Vite on `:5173`, Fastify on
+`:5174`); in production Fastify serves the built `dist/` itself, so running Flight Deck is one command
+(`npm run build && npm start`) and a `localhost` tab. The server listens on `127.0.0.1` only.
 
 ---
 
@@ -44,38 +45,33 @@ exactly what this avoids.
 
 | Decision | Choice | Why |
 |---|---|---|
-| Stack | **Vite + React + Fastify**, one repo | The terminal needs WebSockets, which App Router route handlers cannot do without a custom server. Nothing here benefits from SSR or server components. |
-| Project discovery | **Manual list** | You add each project by folder. Nothing appears unasked. The picker reopens wherever you last browsed, and falls back to your home directory — no projects root is assumed anywhere, so the tool is portable to any machine. |
-| Default permission mode | **`acceptEdits`** | Edits apply without prompting; bash still asks. Overridable per chat. |
-| Agent transport | **`claude` CLI, headless** | Runs on the existing Claude subscription (OAuth) — no API key, no per-token billing. |
-| Git access | **`simple-git`** (wraps the real `git` binary) | `stash` / `fetch` / `pull` / `revert` / `reset` all work. `isomorphic-git` is pure JS and missing exactly those. |
-| Chat rendering | **Collapsible tool cards** | Text streams as prose; each edit / bash / read is a card with the diff or output inside. This is what makes the agent's actions reviewable. |
-| Terminal | **Plain shell per project** | A normal shell in the project folder, at the bottom of the centre column. Fully isolated from the agent's process, so it can never affect chat or git. |
-| Commits | **Never automatic** | The agent edits the working tree. A human reads the diff and commits. |
+| Stack | **Vite + React 19 + Fastify**, one repo | The terminal needs WebSockets, which a framework route handler cannot do without a custom server. Nothing here benefits from SSR. |
+| Pages | **Workflows, Projects, Chat, Terminal, Settings** | One `view` field in a Zustand store, not a router: the pages are mutually exclusive and there are no deep links to preserve. |
+| Project discovery | **Manual import** | You add each repo by folder. Nothing appears unasked. The picker reopens where you last browsed and falls back to your home directory; no projects root is assumed. |
+| Agent transport | **`claude` CLI, headless** | Runs on the existing Claude subscription (OAuth) — no API key. |
+| Chat | **One chat, bound to Flight Deck's own repo** | See "Chat" below. |
+| Terminal | **One universal shell, in the home directory** | See "Terminal" below. |
+| Workflow storage | **One JSON file per workflow** | See DECISIONS.md, "The rebuild". |
+| Default permission mode | **`acceptEdits`** | Edits apply without prompting; bash still asks. |
+| Commits | **Never by the agent** | The agent edits a working tree; a human commits. |
 
 ---
 
 ## The safety model (one rule)
 
-The agent edits the working tree. **It never commits, never pushes, never switches
-branches.** You review the diff in the Changes tab and commit yourself.
+The agent edits the working tree. **It never commits, never pushes, never switches branches.**
 
-That one rule replaces everything a heavier harness needs — no git worktrees, no
-`agent/*` branches, no per-agent `npm ci`, no `.env` copying. The working tree is the
-sandbox, `git diff` is the audit log, `git restore` is the undo.
+That rule is why there are no worktrees, no `agent/*` branches, no per-agent `npm ci`. The working tree is the
+sandbox, `git diff` (run by you, in the Terminal) is the audit log, `git restore` is the undo.
 
-Consequences to respect:
-
-- Two chats in the same project share one working tree. Running them concurrently on
-  the same files will interleave edits. The UI must show when a project already has a
-  live chat.
-- `bypassPermissions` stays a deliberate per-chat toggle, never a default.
-- The terminal is *yours*. The agent never gets a PTY — it runs commands through its own Bash tool,
-  and that output appears in the chat as a tool card. Nothing agent-reachable touches `server/pty.ts`.
-- **Commit, push and pull are yours too.** They exist as buttons because *you* press them:
-  every one confirms first, naming the branch, the remote and the commit count. No
-  agent-reachable path touches them. Force-push, `reset --hard`, merge and rebase are
-  absent on purpose — do those in a terminal, consciously.
+- `bypassPermissions` stays a deliberate per-chat choice, never a default.
+- The terminal is *yours*. The agent never gets a PTY — it runs commands through its own Bash tool.
+  Nothing agent-reachable touches `server/pty.ts`.
+- No `push` and no `reset --hard` route exists. The only fast-forward is the self-update of Flight Deck's
+  own install (`server/update.ts`, `--ff-only`, refuses on a dirty tree or divergence).
+- **Open question:** a workflow whose last steps are "push to GitHub and update the ticket" conflicts with
+  this rule. It is unresolved, and the rule has not been relaxed. See DECISIONS.md, "Workflow outputs vs.
+  the no-push rule".
 
 ---
 
@@ -84,17 +80,50 @@ Consequences to respect:
 ```
 browser (React, Vite)
    |  SSE          (chat stream)
-   |  WebSocket    (terminal bytes)
-   |  fetch        (everything else)
+   |  WebSocket    (terminal bytes: /ws/terminal)
+   |  fetch        (everything else, /api/*)
    v
-Fastify (Node)
-   |-- spawn: claude -p --output-format stream-json   (cwd = project path)
-   |-- simple-git: status / diff / stage / commit / stash / fetch / pull
-   +-- node-pty: one PTY per open terminal, disposed with its socket
-   v
-<wherever your repos live>       the real repo, real working tree
-~/.flightdeck/state.json          projects + chats + session ids
+Fastify (Node, 127.0.0.1)
+   |-- spawn: claude -p --output-format stream-json   (server/agent.ts, cwd = the chat's project)
+   |-- node-pty: one shell, key 'universal'           (server/pty.ts, cwd = home directory)
+   |-- spawn: git / gh for short reads                (server/git-exec.ts, server/tools.ts, server/update.ts)
+   +-- fs: ~/.flightdeck/state.json, ~/.flightdeck/workflows/*.json
 ```
+
+### The five pages
+
+- **Workflows** (landing page). Lists workflows (name, description, step count, trigger, last edited), creates
+  them (`NewWorkflowDialog`) and deletes them. There is no editor or canvas; the store carries a
+  `selectedWorkflowId` for when there is one.
+- **Projects.** Import a local git repository from a folder browser, or remove one (removal also drops that
+  project's chats and never touches the folder). The server also has a rename / default-permission-mode PATCH
+  that no page uses. These are what workflows are meant to act on.
+- **Chat.** One Claude session; see below.
+- **Terminal.** One shell; see below.
+- **Settings.** General (theme, accent, density), Assistant (default model, permission mode for new projects,
+  turn cap), Terminal (shell profile, font size, cursor, scrollback), Updates.
+
+The sidebar also shows whether `gh` is signed in (`GET /api/tools`), because workflows that touch GitHub
+will depend on it. That is a fact about the machine, so it sits in the frame rather than on a page.
+
+### Chat
+
+One chat page whose working directory is Flight Deck's own install. The client asks for the reserved project
+id `@flightdeck` (`SELF_PROJECT_ID`); the server resolves it in `resolveProject` (`server/state.ts`) to
+`appRoot()` and never stores it, because the install can move and a stored path would go stale. The `@`
+cannot occur in an id derived from a folder name, so it cannot collide with an imported project.
+
+The purpose is to talk to Claude about Flight Deck itself (and to have it edit this repo). Chats are still
+ordinary records in `state.json` with a `projectId`, so the server route accepts any imported project's id;
+the UI only ever uses the reserved one.
+
+### Terminal
+
+One shell, started in the user's home directory (`homeDir()` in `server/platform.ts`), keyed `'universal'`
+in `server/pty.ts`. A closing socket **detaches** and does not kill: leave the page, reload, and the shell
+carries on, with its last 512 KB of output replayed on reattach (flagged `replay` so the client does not act
+on old prompts; the xterm scrollback is a separate 5000 lines). It dies with the server or an explicit Stop. Shell profiles are detected per machine
+(`server/shells.ts`), not configured.
 
 ### Agent transport — verified against Claude Code 2.1.233
 
@@ -103,200 +132,81 @@ claude -p \
   --output-format stream-json \
   --input-format stream-json \
   --include-partial-messages \
+  --verbose \
   --session-id <uuid> \
   --permission-mode acceptEdits
 ```
 
 - `cwd` of the spawned process **is** the project. That is the whole "project scoping".
-- Emits JSON lines (text chunks, tool calls, tool results) which are forwarded to the
-  browser over SSE and rendered as prose + tool cards.
-- Multi-turn: keep the process alive and write JSON messages to stdin, or re-invoke
-  with `--resume <sessionId>`.
-- `--add-dir` for a project that legitimately spans folders (e.g. `acme`).
-- **Do not use `--bare`** — its own docs state OAuth is never read and an API key is
-  required. The plain form is what keeps this on the subscription.
+- The prompt goes to stdin as a JSON message. The first turn claims the session id with `--session-id`;
+  every later turn re-enters with `--resume <sessionId>`.
+- Emits JSON lines (text chunks, tool calls, tool results), translated server-side by `server/stream.ts` and
+  forwarded over SSE.
+- `--model` is passed only when a chat pins one; `--max-turns` only when the setting is above 0.
+- **Do not use `--bare`** — its own docs state OAuth is never read and an API key is required.
 
-Keep every process invocation inside `server/agent.ts`. If the Claude Agent SDK
-(`@anthropic-ai/claude-agent-sdk`) turns out to authenticate with the subscription
-too, swapping transport is then one file, not a rewrite.
-
-### Chats and sub-chats
-
-A chat *is* a session id. Nothing more.
-
-```
-Project (api-server)
-|-- Chat "article schema"        session 7f3a...  permissionMode: acceptEdits
-|   +-- Sub-chat "sanity side"   session 91b2...  (parentChatId set)
-+-- Chat "perf pass"             session c4d1...
-```
-
-Sub-chats are ordinary chats with a `parentChatId` — they exist for grouping in the
-sidebar, not for any special agent behaviour. One-to-many rows either way, so the data
-model carries them from day one even though the sidebar UI lands in Phase 3.
+Every `claude` invocation stays inside `server/agent.ts`.
 
 ### History replay
 
-Reopening a chat must eventually show its past messages, not just resume silently.
-
-Claude Code already persists this, so Flight Deck stores no message history of its own.
-Transcripts live under `~/.claude/projects/<encoded-cwd>/` as JSONL — one record per
-event, each with `type` (`user` / `assistant` / `attachment` / ...), a `message`
-`{role, content}`, `uuid`, `timestamp`, and `cwd`. Encoded cwd example:
-`C:\repos\cms` becomes `C--repos-cms`.
-
-Replay = locate the file for `sessionId`, parse the JSONL, and render it through the
-same components the live stream uses. Confirm the exact main-transcript filename at
-implementation time (a session directory can also contain `subagents/*.jsonl`).
-
-Phase 1 may resume without replay; Phase 2 renders it.
+Reopening a chat shows its past messages. Flight Deck stores no message history of its own: Claude Code
+persists transcripts under `~/.claude/projects/<encoded-cwd>/<sessionId>.jsonl`, and `server/transcript.ts`
+replays them into the same UI events the live stream produces. The encoded directory name replaces **every**
+non-alphanumeric character with a dash (`C:\repos\my_app` becomes `C--repos-my-app`); `platform.ts` has the
+function and a case-insensitive fallback scan.
 
 ### State
 
-`~/.flightdeck/state.json` — one file, written atomically (temp file + rename).
+`~/.flightdeck/state.json` — one file, written atomically (temp file + rename). A corrupt file is moved
+aside as `state.corrupt-<n>.json` rather than overwritten.
 
 ```jsonc
 {
-  "version": 1,
-  "lastBrowsedDir": null,                    // where the picker reopens; null on a fresh install
+  "version": 2,                  // bumped by a migration; 2 is the light-first rebuild
+  "lastBrowsedDir": null,        // where the folder picker reopens
   "projects": [
-    {
-      "id": "api-server",
-      "name": "Com8 Studio",
-      "path": "C:\\repos\\api-server",
-      "addedAt": "2026-08-18T00:00:00Z",
-      "defaultPermissionMode": "acceptEdits",
-      "verifyCommand": "npm run build"      // optional, offered as a one-click check
-    }
+    { "id": "api-server", "name": "API server", "path": "C:\\repos\\api-server",
+      "addedAt": "2026-08-18T00:00:00Z", "defaultPermissionMode": "acceptEdits" }
   ],
   "chats": [
-    {
-      "id": "...",
-      "projectId": "api-server",
-      "parentChatId": null,
-      "title": "article schema",
-      "sessionId": "7f3a...",               // the --session-id UUID
-      "permissionMode": "acceptEdits",
-      "createdAt": "...",
-      "lastMessageAt": "..."
-    }
-  ]
+    { "id": "...", "projectId": "@flightdeck", "parentChatId": null, "title": "Flight Deck",
+      "sessionId": "7f3a...", "permissionMode": "acceptEdits", "model": "claude-opus-5",
+      "createdAt": "...", "lastMessageAt": "..." }
+  ],
+  "settings": { /* see shared/types.ts, Settings */ }
 }
 ```
+
+`~/.flightdeck/workflows/<uuid>.json` — one file per workflow, written the same way. Shape in
+`shared/workflows.ts`: `id`, `name`, `description`, `version`, a `trigger` (`manual` | `webhook` |
+`schedule`), `steps` (kinds `agent` | `http` | `git` | `branch` | `note`, each with a position and a free
+`config`), `edges`, timestamps. Those kinds are a declaration of what a step may become; none of them runs
+yet. A new workflow starts with the manual trigger and no steps. See API.md for the routes.
 
 ---
 
 ## API surface
 
-| Route | Purpose |
-|---|---|
-| `GET /api/projects` | list projects from state |
-| `POST /api/projects` | add one (validate: absolute path, exists, is a git repo) |
-| `DELETE /api/projects/:id` | remove from the list (never touches the folder) |
-| `GET /api/fs/browse?dir=` | folder listing for the add-project picker |
-| `GET /api/chats?projectId=` | chats + sub-chats for a project |
-| `POST /api/chats` | create a chat (mints a session UUID) |
-| `GET /api/chats/:id/history` | replayed transcript for this chat's session |
-| `POST /api/chat/:id/message` | **SSE** — send a prompt, stream the agent's output |
-| `POST /api/chat/:id/abort` | kill the child process for this chat |
-| `GET /api/git/status?projectId=` | staged / unstaged / untracked |
-| `GET /api/git/diff?projectId=&file=&staged=` | unified diff for one file |
-| `POST /api/git/stage` · `unstage` · `discard` | per file |
-| `POST /api/git/commit` | message + optional file subset |
-| `POST /api/git/stash` · `stash-pop` · `stash-list` | |
-| `POST /api/git/fetch` · `pull` | |
-| `GET /api/git/branches` · `log` | branch list, recent commits |
-| `POST /api/git/checkout` | guarded — refuse when the tree is dirty |
-| `WS /ws/terminal?projectId=` | PTY bytes in/out, plus a `resize` message (Phase 3) |
-
-Every git and terminal route takes a `projectId` and resolves the path from state —
-**never** a path supplied by the client. That is the one input-validation rule that
-really matters here.
-
----
-
-## UI
-
-```
-+------------+------------------------------+---------------------+
-| PROJECTS   |  CHAT                        |  CHANGES            |
-|            |                              |                     |
-| v Com8     |  +- chat: "article schema" -+|  M  src/app/page.tsx|
-|   Studio   |  |  ...streamed prose...    ||  M  lib/schema.ts   |
-|   |-article|  |  [+] Edit lib/schema.ts  ||  ?  docs/notes.md   |
-|   +-perf   |  |  [+] Bash npm run build  ||                     |
-| > Com8     |  +--------------------------+|  +- diff ----------+ |
-|   Sanity   |  [ prompt input           ] |  | +  ...          | |
-| + add      |  mode: acceptEdits v  [send] |  +----------------+ |
-|            |                              |  [stage] [commit]   |
-+------------+------------------------------+---------------------+
-                         [ terminal ]  <- Phase 3, collapsible drawer
-```
-
-- **Left** — projects, each expanding to its chats. `+ add` opens the folder picker
-  (reopens wherever you last browsed).
-- **Middle** — the active chat. Prose streams inline; every tool call is a collapsible
-  card (`[+] Edit lib/schema.ts`) holding the diff or command output. Permission-mode
-  dropdown per chat: `acceptEdits` / `manual` / `bypassPermissions` / `plan`.
-- **Right** — SCM for the active project: file list, diff, stage, commit, stash, fetch,
-  pull.
-- **Bottom** — Phase 3 terminal drawer, a plain shell in the project folder.
-- A project with a live agent process shows a running indicator, so two chats don't
-  quietly edit the same tree at once.
-
----
-
-## Phases
-
-**Phase 1 — talk to a project** (the only phase that must exist to be useful)
-
-- Add / list / remove projects with the repo-aware folder picker
-- Create a chat, send a prompt, stream the response
-- Prose + collapsible tool cards
-- Per-chat permission mode, defaulting to `acceptEdits`
-- Abort a running chat; resume a chat by session id
-
-**Phase 2 — see and commit what changed**
-
-- `status` file list: staged / unstaged / untracked
-- Diff view (Monaco diff editor)
-- Stage / unstage / discard; commit with a message
-- Stash, stash pop
-- History replay when reopening a chat
-
-**Phase 3 — terminal and the rest of source control**
-
-- Plain shell per project (`node-pty` + `xterm.js` over WebSocket), collapsible drawer
-- Fetch, pull, branch list + guarded checkout, commit history
-- Sub-chats in the sidebar
-- Per-project `verifyCommand` with a one-click run and output panel
-- Per-project `CLAUDE.md` editor
+Eight route groups, registered in `server/index.ts` and nothing else: **projects** (with `/api/fs/browse`),
+**workflows**, **chats**, **settings**, **tools**, **update**, **terminal**, **user**. Contracts are in
+[API.md](./API.md).
 
 ---
 
 ## Risks and things to get right
 
-- **Child-process lifecycle.** Map `chatId -> ChildProcess`. Kill on abort, on chat
-  delete, and on server shutdown. An orphaned `claude` process holds a session and
-  keeps working invisibly.
-- **SSE plumbing.** Stream from Fastify with `Content-Type: text/event-stream` and no
-  compression on that route. Verify with a slow response *before* building UI on it.
-- **`node-pty` on Windows (Phase 3).** It installs from shipped prebuilds under plain
-  Node — no compiler needed. Two known sharp edges: kill a PTY whose console has
-  already exited and ConPTY's console-process enumeration can throw, and a browser
-  refresh must dispose the PTY or processes leak. Own both explicitly.
-- **Windows paths.** Backslashes in JSON, spaces in paths, `E:\` vs `/e/` between Node
-  and any shell call. Always pass argv arrays, never a concatenated command string.
-- **Concurrent chats, one working tree.** Documented above; surface it in the UI rather
-  than trying to solve it.
-- **Long output.** Stream, don't buffer. Large diffs need virtualised lists or the
-  Changes tab will jank on a big refactor.
+- **Streaming render cost.** Never `setState` per chunk; accumulate in a ref and flush on
+  `requestAnimationFrame`.
+- **Orphaned processes.** An agent or shell left running after the server dies keeps working with nobody
+  watching. `index.ts` disposes the shell and aborts agents on SIGINT/SIGTERM; closing a chat's stream aborts
+  its run.
+- **Windows spawning.** argv arrays only; `node-pty` needs a native build; shell detection is per machine.
+- **The CLI's surface drifts.** Re-capture `docs/stream-sample.jsonl` when the CLI version changes.
+- **Workflow shape churn.** `WORKFLOW_VERSION` exists so a reader can tell a file written before the shape
+  changed. Nothing migrates yet, because nothing but the list page reads these files.
 
----
+## Not built (and not promised)
 
-## Deferred (deliberately not in v1)
-
-- Multi-agent anything — no orchestrator, no agent-to-agent messaging, no roster.
-- Worktree isolation, per-agent branches.
-- Any remote access, tunnel, or phone control.
-- Scheduled or background runs. Nothing happens unless you press something.
+- The workflow editor (a canvas to place and wire steps).
+- The workflow runner (executing steps, triggers, run history).
+- Anything that makes a workflow's outputs reach GitHub or a ticket tracker (see the open question above).

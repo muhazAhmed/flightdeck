@@ -70,7 +70,7 @@ export function TerminalSection({ settings, onUpdate }: SectionProps) {
 
       <Card title="The agent has no terminal" icon={<SquareTerminal size={14} />} muted>
         <p className="text-[13px] leading-5 text-text-muted">
-          This shell is yours. The agent runs commands through its own tool and they appear as tool
+          This is one shell, started in your home directory — not one per project. It is yours. The agent runs commands through its own tool and they appear as tool
           cards, so a wedged terminal cannot affect a run and a run cannot type into your shell.
         </p>
       </Card>

@@ -98,16 +98,14 @@ export function ToolCard({
   /** Hand a token over. Resolves false when it was refused, so the field can keep it for a second try. */
   onSignIn?: (token: string) => Promise<boolean>;
 }) {
-  const runInTerminal = useWorkspace((s) => s.runInTerminal);
   /*
-   * The command runs on THIS page, and the page it is on must host a terminal.
+   * The command is copied, not run for you.
    *
-   * The first version switched to the workspace view first, because that is where the terminal lived. Pressing
-   * "install" then threw the reader out of the page they were reading and into whichever project happened to
-   * be open — the install ran and the UI still felt broken. `runInTerminal` opens the terminal wherever the
-   * current page renders it; nothing here navigates.
+   * The terminal is its own page now, and typing into a shell the reader is not looking at is the one thing
+   * an install prompt must not do — you cannot read or stop what you cannot see. So: copy, then open the
+   * Terminal page and paste. Two steps, both of them visible.
    */
-  const selectedProjectId = useWorkspace((s) => s.selectedProjectId);
+  const setView = useWorkspace((s) => s.setView);
   // Installed but not signed in is a different problem with a different fix, and telling that user to install
   // what they already have is how a check loses their trust.
   const step = tool.installed ? 'auth' : 'install';
@@ -147,8 +145,8 @@ export function ToolCard({
             {/* Named, because the command differs per OS and per manager — and an unexplained command is one
                 you have to go and verify before you trust it. */}
             {tool.installManager ? `Using ${tool.installManager}, which is what this machine has. ` : ''}
-            Runs in the terminal at the bottom of this page, where you can read it and stop it. Nothing is
-            installed in the background.
+            Copy it into the Terminal page, where you can read it and stop it. Nothing is installed in the
+            background.
           </p>
         </>
       ) : (
@@ -172,13 +170,14 @@ export function ToolCard({
             /* Secondary once there is a form above it: the CLI's own flow is for someone who prefers it, not
                the path everyone should be pushed down. */
             variant={step === 'auth' ? 'ghost' : 'primary'}
-            // A shell opens in a project's folder, so without one there is nowhere to type this.
-            disabled={selectedProjectId === null}
-            title={selectedProjectId === null ? 'Select a project first — the terminal opens in one' : undefined}
-            onClick={() => runInTerminal(command)}
+            onClick={() => {
+              void navigator.clipboard.writeText(command);
+              toast.success('Command copied — paste it in the terminal');
+              setView('terminal');
+            }}
           >
             <Terminal size={13} />
-            {step === 'auth' ? `Or run ${command} in the terminal` : 'Install it, in the terminal'}
+            Copy and open the terminal
           </Button>
         ) : null}
         <Button size="sm" variant="secondary" disabled={loading} onClick={onRecheck}>

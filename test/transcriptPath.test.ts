@@ -111,10 +111,10 @@ test('a projects root that does not exist is not an error either', () => {
 
 test('every reader of a transcript goes through the resolver', () => {
   /*
-   * Three features read these files — history replay, the import dialog and per-project usage — and all three
-   * were broken by the same wrong directory name. A reader that computes the path itself would be a fourth.
+   * Several features read these files and every one was broken by the same wrong directory name. A reader
+   * that computes the path itself would be another. Only history replay still reads them.
    */
-  for (const file of ['server/transcript.ts', 'server/routes/sessions.ts', 'server/transcriptUsage.ts']) {
+  for (const file of ['server/transcript.ts']) {
     const source = readFileSync(file, 'utf8');
     assert.match(source, /resolveTranscriptDir|findTranscript/, `${file} resolves its own path`);
     assert.ok(!/transcriptDirFor\(/.test(source), `${file} should not use the unresolved encoding`);

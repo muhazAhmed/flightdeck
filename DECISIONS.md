@@ -6,6 +6,13 @@ know what we thought at the time.
 
 Format: date · decision · why · what would change it.
 
+**Pruned in the 2026-12 rebuild.** Entries that existed only to support features since removed (the Changes
+panel and diff renderer, staging and commit flows, branch/identity/stash/merge/history operations, the deck,
+PR and branch review, usage accounting, attachments, session import, scripts and slash commands, the old dark
+palette and its font changes, the per-project workspace, and the Lead-Engineer Workflow) were deleted rather
+than left to mislead. They are in git history. Entries that remain may still mention those features in passing;
+read them for the reasoning, and read the code for what exists. "The rebuild" at the bottom says what changed.
+
 ---
 
 ### 2026-08-18 · Build a local console instead of a multi-agent harness
@@ -91,39 +98,6 @@ annoying part.
 
 ---
 
-### 2026-08-18 · Cyan accent, not green
-
-Green was requested, but git assigns green and red fixed meanings — added and removed —
-and success/error messages use the same hues. An accent sharing that hue makes every
-highlight in the diff viewer ambiguous: is this green because it is an addition or
-because it is interactive?
-
-Cyan appears nowhere in a diff or a status message. Green and red stay purely semantic.
-
-*Would change it if:* we abandoned standard diff colors, which would fight every
-developer's muscle memory.
-
----
-
-### 2026-08-18 · Dark only, fully tokenised
-
-One theme ships, but every color is a CSS variable, so a light theme later is a token
-swap rather than a component-by-component refactor. Roughly half the styling work of
-building both now, with the door left open.
-
----
-
-### 2026-08-18 · Ubuntu for UI, JetBrains Mono for code
-
-Ubuntu is the requested UI face; self-hosted woff2 (400/500/700) so the app works
-offline and a hanging font request cannot block first paint. Its letterforms are wider
-than Inter's, so the base size is 13.5px with zero tracking.
-
-Ubuntu Mono was rejected for code: its `0`/`O` and `l`/`1` are insufficiently distinct
-at 12.5px, which is the wrong trade in a diff viewer and a terminal.
-
----
-
 ### 2026-08-18 · Store no message history; replay Claude Code's transcript
 
 Claude Code already persists a JSONL transcript per session under
@@ -180,112 +154,6 @@ author's installed tool and skill list).
 
 ---
 
-### 2026-08-18 · Inter replaces Ubuntu for UI text
-
-Ubuntu was chosen from a screenshot and rejected after using the actual interface: its
-letterforms are wide and soft, which at the 13–14px this tool runs at reads as
-indistinct rather than obviously wrong. Inter is drawn for interface sizes.
-
-Both faces are now self-hosted from npm (`@fontsource-variable/inter`,
-`@fontsource-variable/jetbrains-mono`) instead of assumed to be installed — which was the
-other half of the problem, since neither font existed on the machine and the app was
-silently rendering system fallbacks. Base size moved to 14/21 with slight negative
-tracking and Inter's `cv05`/`cv08` variants for a distinguishable `1`/`l`/`I`.
-
-*Would change it if:* nothing pending. Changing face is now a two-line edit in
-`tokens.css` plus one import.
-
----
-
-### 2026-08-18 · Our own diff renderer instead of Monaco
-
-SPEC originally called for Monaco's diff editor. Built as a ~120-line parser
-(`parseDiff.ts`) plus a renderer instead, because:
-
-- git already gives us unified diff text; Monaco would re-derive what we have.
-- We never edit inside the diff — Monaco's value is editing.
-- It costs roughly two megabytes and needs its own theme mapped to our tokens; a
-  mismatched diff palette looks like a foreign app embedded in ours.
-- A pure parser is unit-testable; an embedded editor is not.
-
-The parser is covered by seven tests, including blank-context-line handling (dropping one
-would shift every line number after it) and the `\ No newline at end of file` marker.
-
-*Would change it if:* we want side-by-side diffs with inline editing, or syntax
-highlighting inside the diff — at which point Monaco earns its size.
-
----
-
-### 2026-08-18 · `git diff --no-index` for untracked files
-
-An untracked file has no diff at all, so selecting one in the Changes panel would show an
-empty pane. The route detects that case and renders the file as one large addition via
-`--no-index` against the null device.
-
-One wrinkle worth knowing: `git diff --no-index` exits 1 whenever it finds differences,
-and simple-git treats a non-zero exit as a failure — so the payload arrives on the error
-rather than as a result, and the route recovers it from there.
-
----
-
-### 2026-08-18 · Staging is partial, and skips are announced
-
-Found by using the tool: pressing "stage all" in a project containing a nested git
-repository failed with `error: 'excellencedriving-prototype/' does not have a commit
-checked out: adding files failed`, and **nothing** was staged. `git add` is
-all-or-nothing, so one unstageable path sinks the entire batch.
-
-The route now checks each path first, stages everything it can, and returns
-`{status, skipped}` where each skip carries a reason in words the user can act on. The
-client raises a warning toast per skip — a partial success that looked total would be
-worse than the original failure.
-
-Staging a nested repo "successfully" was never an option: it would record a gitlink the
-user never asked for.
-
-*Would change it if:* we add deliberate submodule support, which is a different feature
-with its own confirmation.
-
----
-
-### 2026-08-18 · Every source-control action goes through one confirmation dialog
-
-Requested, and worth keeping even where the action is reversible. Stage, unstage, discard,
-stash and stash-pop all route through a single `ConfirmDialog` that lists the exact files
-involved (capped at twelve plus a count).
-
-The reasoning: the panel's buttons are small icons in dense rows, and a mis-click that
-silently rewrites the index is exactly the kind of thing that erodes trust in a tool you
-let an agent edit files through. The dialog states the consequence rather than asking "are
-you sure" — and it distinguishes reversible ("you can unstage afterwards") from permanent
-("this cannot be undone").
-
-Per-file stage and unstage from a row also confirm. If that proves tiresome in daily use,
-the fix is to skip the dialog for single-file reversible actions only — not to drop it for
-discard.
-
----
-
-### 2026-08-18 · Push exists, and it belongs to the human
-
-SPEC said "never push". That rule was written about the *agent*, and it still holds — no
-agent-reachable path touches `server/routes/remote.ts`. But a person clicking Push in their
-own UI is a different act, and withholding it just sends them to a terminal to do the same
-thing with less context in front of them.
-
-The narrowing is what makes it safe to offer:
-
-- never `--force`, in any spelling — there is no flag, no parameter, no route that accepts one
-- never `--all`; one branch, the one checked out
-- remote and branch come from the repository's config, never from the request body
-- always behind a confirmation that names the remote, the branch, and the commit count
-- pull is `--ff-only` and refuses outright on a dirty tree, because a surprise merge is how
-  people lose work
-
-*Would change it if:* nothing. Force-push stays out permanently.
-
----
-
 ### 2026-08-18 · Two bugs found by running the thing
 
 **Transcript path encoding.** `transcriptDirFor` collapsed runs of separators
@@ -337,179 +205,6 @@ format is the one git promises not to change. Nine tests cover it, including a r
 
 ---
 
-### 2026-08-18 · Identity is switched per repository, never globally
-
-One machine, several clients: personal commits under one name, company work under another.
-The manual routine is `git config user.name` / `user.email` in the right repo before the
-first commit, which people remember exactly once — after the wrong name is already in the
-history.
-
-Flight Deck already knows which project you are committing to, so the identity in force is
-shown directly above the commit box, with a one-click switcher and a saved list. Two rules
-make it safe:
-
-- **Writes are `--local` only.** A switcher that edited the global default would change every
-  repository on the machine, which is the opposite of the point.
-- **`scope` is displayed, not hidden.** `global` means this repository has no opinion and is
-  inheriting the machine default — precisely the state that produces a wrong attribution, so
-  it is labelled rather than smoothed over.
-
-Removing a saved identity never alters any repository's config; it only forgets a shortcut.
-
----
-
-### 2026-08-18 · Ubuntu, after all — and what the original complaint actually was
-
-Reverting the switch to Inter at the user's request. Worth recording honestly, because the
-first diagnosis was half wrong.
-
-When the interface read as "not easy to read", there were two candidate causes: neither font
-was installed on the machine (so everything rendered as Segoe UI and Consolas), and Ubuntu
-softens at 13–14px. Both were plausible; I fixed the first and *also* changed the face on the
-strength of the second. The first was the real problem — with Ubuntu genuinely loaded at
-14/21, it is fine, and the face is the user's call to make.
-
-What carried over from the Inter round and stays:
-
-- self-hosted from npm rather than the Google Fonts CDN, so the app works offline and a
-  stalled font request cannot block first paint
-- 14px/21px rather than the original 13.5/20
-- `letter-spacing: 0` — Ubuntu is already wide, and the negative tracking that suited Inter
-  makes Ubuntu muddier
-- JetBrains Mono for anything where `1`/`l`/`I` must be distinguishable, since Ubuntu offers
-  no disambiguation variants
-
-Changing face is now a two-line edit: `--font-ui` in `tokens.css` and the import in
-`index.css`. Nothing else names a font.
-
-*Lesson worth keeping:* when two explanations fit, fix the one you can verify first and let
-the user judge the subjective one. Changing both at once made it unclear which had helped.
-
----
-
-### 2026-08-18 · Branch operations, and where the guard belongs
-
-Checkout, create, delete — human-initiated like commit and push, and nothing agent-reachable
-touches them. The asymmetry between them is deliberate:
-
-- **Checkout refuses on a dirty tree.** git would happily carry uncommitted edits onto the
-  other branch, which is precisely how work ends up committed to the wrong one. Refused with
-  the reason; stash is one button away.
-- **Create carries the working tree**, on purpose. "This shouldn't be on main" is a thought
-  people have mid-edit, and `checkout -b` bringing the changes along is the whole point.
-- **Delete uses `-d`**, so git refuses a branch whose commits exist nowhere else. That refusal
-  surfaces as a second, explicit force-delete confirmation rather than a silent retry.
-- **A remote branch checks out with `--track`.** Plain `checkout origin/x` would leave a
-  detached HEAD — a state most people cannot get out of without help.
-
-**A bug caught by testing against a real repository:** local and remote were separated by the
-*short* refname, but `%(refname:short)` renders a remote branch as `origin/main`, which is
-shape-identical to a local branch containing a slash. `origin/main` therefore appeared in the
-local list and would have been offered as a direct checkout — detaching HEAD. The format now
-requests both `%(refname)` and `%(refname:short)`; the full one classifies, the short one is
-displayed. Pinned with a test whose name says what it prevents.
-
-Also worth recording: an expectation of mine was wrong during that testing. Deleting a branch
-I assumed was unmerged succeeded, because its commits were reachable from another branch I had
-created off it. git was right; the test was written from a mistaken mental model.
-
----
-
-### 2026-08-18 · Sessions started elsewhere can be imported
-
-Claude Code writes one JSONL transcript per session under
-`~/.claude/projects/<encoded-cwd>/<sessionId>.jsonl` regardless of who started it — this app,
-the IDE extension, or a bare terminal. History replay already reads that format, so adopting a
-foreign session costs almost nothing: record its id as a chat and its transcript renders like
-any other.
-
-Verified against the session that built this project: 6 MB transcript, 38 prompts, 318 tool
-calls, replayed in 142 ms into a 1 MB payload.
-
-**This does not tie the project to one machine.** The location comes from `homedir()` plus the
-project's own path, so anyone who clones Flight Deck gets the feature over their own sessions.
-The directory layout is undocumented (read off disk), so a CLI change degrades it to "no
-sessions found" rather than breaking anything.
-
-**The limitation is stated, not hidden.** Two clients cannot safely write to one session id.
-A transcript touched in the last three minutes is flagged as probably open elsewhere: importing
-and reading it is safe, sending a message while it is live elsewhere is not. That is a
-heuristic on file mtime — there is no liveness signal to consult — and it is labelled as one.
-
-Importing sets `lastMessageAt` from the file's mtime, which makes the next message use
-`--resume` instead of trying to claim an id the CLI already knows.
-
-*Known rough edge:* a transcript this size renders ~800 blocks, and the chat list is not
-virtualised yet. Collapsed tool cards keep it cheap, but a very long session is the case that
-will eventually need `@tanstack/react-virtual` as DESIGN.md already prescribes.
-
----
-
-### 2026-08-18 · Following the mockup, selectively
-
-A reference design was supplied. What was adopted, and what was not, on purpose:
-
-**Taken.** Staged / Unstaged as tabs with counts — stacked groups made a long changed-list push
-staged files off-screen, and the tab bar states both counts at a glance. Two-line project rows,
-because a repo's path is what distinguishes `storefront` from `acme-server`. Project
-search. A model picker in the chat header. A sidebar footer with the git identity. A real empty
-state with suggestion cards. Larger type: 14.5/22, with secondary text at 12.5–13px.
-
-**Declined.** The violet accent (ours stays cyan — see the diff-colour entry). The theme
-dropdown, at the user's instruction. The "AI Commit Assistant · Learn more" promo card, which is
-marketing furniture in a single-user local tool.
-
-**Corrected.** The mockup's model label read "Claude 3.5 Sonnet", which is long superseded. The
-picker offers Opus 5, Sonnet 5 and Haiku 4.5 by full id, plus "Default" meaning whatever the CLI
-is configured for. A pinned id is passed as `--model`; verified end to end — pinning Haiku had
-the session handshake report `claude-haiku-4-5` back.
-
-**Suggestion cards are real prompts, not topics.** Each fills the input with an instruction the
-agent can act on ("read the staged diff and write a commit message… do not run git commit") and
-leaves it editable rather than sending it. A card that types a subject line and stops makes the
-user do the work twice.
-
-**Unbuilt UI is disabled, not absent and not fake.** The settings buttons in the sidebar footer,
-the chat header and the Changes header all render greyed with a "not built yet" tooltip. Showing
-where something will live is honest; a button that opens an empty page is not.
-
----
-
-### 2026-08-18 · Drafted commit messages, and why they never commit
-
-A sparkle button in the message box reads `git diff --staged` and writes a message. The design
-constraints matter more than the feature:
-
-- **It fills the box, it does not commit.** This is the one place in the app where a model writes
-  something that lands permanently in history. A human reads it first, every time. Replacing text
-  you already typed asks for confirmation.
-- **The diff is sent inline, and write tools are denied** (`--disallowedTools Edit Write
-  NotebookEdit Bash Task`, `--max-turns 1`). The prompt contains everything needed to answer, so
-  a tool call would mean the model doing something nobody asked for.
-- **Truncation is disclosed twice** — to the model ("do not claim it is complete") and to the user
-  as a warning toast. A 60k-character cap keeps a megabyte refactor from being pointless to send;
-  a silently shortened diff would produce a confidently wrong message.
-- **It runs in the project directory**, so the repository's own `CLAUDE.md` and recent history can
-  shape the style (Conventional Commits, for instance) without us hardcoding a convention.
-- Fenced output is stripped. Models occasionally wrap the answer in backticks despite being told
-  not to, and backticks in a commit subject are worse than an extra guard.
-
-Verified on a real staged diff: subject `Issue unique expiring session tokens on login` (45
-chars), with a body explaining that the previous static token was forgeable — the *why*, not a
-restatement of the diff.
-
-**A bug found while verifying:** the reported model was always null. The CLI's JSON result has no
-top-level `model` field — the model is a KEY of `modelUsage` (`"claude-opus-5[1m]"`). Reading a
-field that does not exist made the UI quietly claim it did not know, which is the kind of small
-lie that erodes trust in everything else on screen.
-
-**Cost, stated honestly:** each draft is a fresh one-shot session, so it pays full prompt-cache
-creation — around $0.26–0.34 of *notional* cost, and a real bite out of a rate-limit window even
-though a subscription is not billed per token. The route accepts a `model`, so pinning Haiku for
-drafts is a one-line change if the default proves too expensive in practice.
-
----
-
 ### 2026-08-18 · The prompt goes on stdin, never on argv
 
 Commit-message drafting returned a 500 the first time it met a real repository. Cause: the prompt
@@ -539,96 +234,6 @@ real machine.
 
 ---
 
-### 2026-08-18 · Off near-black, and onto Geist
-
-Two changes at the user's judgement, after seeing the built UI.
-
-**The background was too dark.** `#0A0A0B` read as a dead void: panel edges disappeared into it and
-the app looked switched off rather than dark. The surface stack is now lifted into slate with a
-slight blue cast — `#101319` / `#161A22` / `#1C212B` / `#242A36` — where each step is a visible
-increment, so a card on a panel on the app background reads as three planes without a single
-shadow. Diff tints went from 12% to 16% and the gutter colours brightened, because a lifted
-background needs more of both before a changed row reads as changed.
-
-Every text pair is measured rather than judged: primary 14.6:1, secondary 7.7:1, muted 3.9:1,
-accent-on-fill 7.5:1. A small script checked the whole palette and all eleven pairs cleared their
-floor.
-
-**Third font, and the last one I pick blind.** Inter was tried, then Ubuntu at the user's request,
-and both were rejected in use. Geist is now the default — drawn for interfaces, holds its shape at
-14px where a humanist face softens, and its even widths suit a dense three-panel layout. Base type
-moved to 14/22 with `-0.003em` tracking.
-
-The useful part is that **switching no longer requires me**. Two UI faces ship loaded (Geist and
-Plus Jakarta Sans), so changing `--font-ui` in `tokens.css` is the entire operation — no install,
-no rebuild of anything but the stylesheet. Nothing else in the codebase names a font. When the
-settings page exists, this becomes a dropdown; until then it is one line, and the user can try both
-without asking.
-
-*Pattern worth noting:* this is the second time a subjective call has cost a round trip. Loading
-alternatives up front so the user can flip between them is cheaper than being right first time.
-
----
-
-### 2026-08-18 · Collapsing the sidebar left a dead gap
-
-Collapsing the sidebar produced a large empty region where it used to be, with the icon rail
-floating oddly beside it. Two mistakes, both from the same misunderstanding:
-
-1. The sidebar `Panel` was hidden with Tailwind's `hidden` class. `react-resizable-panels` owns
-   the layout of its children and writes `display` and `flex` **inline** — inline styles beat
-   classes, so the panel kept its width and the class did nothing visible.
-2. The collapsed icon rail was rendered as a **direct child of `Group`**, which positions Panels
-   and Separators only. Anything else is left unplaced.
-
-Fixed by taking the rail out of the group entirely: it is now a plain flex sibling, and `Group`
-holds only real panels, with the sidebar `Panel` conditionally rendered rather than hidden.
-
-Pinned with a source-level test rather than a rendered one — there is no DOM in this runner, and
-the invariant that regressed is structural: no `Panel` may carry a `className`, and nothing but
-`Panel`/`Separator` may sit directly inside `Group`. A rendering test would have been slower to
-write and no more likely to catch the next instance of the same mistake.
-
-Also noticed in the same screenshot: both the chat and the Changes panel said "No project
-selected", three inches apart. The Changes panel now says "Nothing to review — select a project to
-see its changes."
-
----
-
-### 2026-08-18 · Attachments are paths, not uploads
-
-The CLI's `--file` flag takes cloud file ids, not local paths, and there is no local attachment
-channel. What the agent *does* have is a `Read` tool that reads text files and images from disk. So
-an attachment here means "put the file on disk and give the agent its path".
-
-- **Paste, drop, or pick.** A pasted screenshot is the common case and the one with no file to
-  choose, so the paste handler comes first; drag-and-drop and a paperclip picker cover the rest.
-- **Bytes are copied to `~/.flightdeck/attachments/<date>/`** because a browser never reveals where
-  a dropped file came from — it hands over bytes and a name, never a path. Grouped by day so the
-  folder stays browsable.
-- **The prompt gets the path, not the contents.** Appended as an explicit "Attached files:" block.
-  The agent reads what it needs, nothing is truncated, and a 2 MB screenshot never becomes 2 MB of
-  context. The UI notes that for files already in the project, typing the repo path is cheaper than
-  attaching a copy.
-- **Names are sanitised, and the test says why.** `../../etc/passwd` becomes `..-..-etc-passwd`; the
-  uuid prefix handles uniqueness so the name only has to be legible. Six tests cover traversal,
-  hostile characters, names that sanitise to nothing, and truncation.
-- **The size cap is checked twice.** base64 inflates a body by a third, so a 6 MB file trips
-  Fastify's 8 MB body limit *before* the route can explain itself — the user would see a bare
-  "413 Payload Too Large". The client now rejects oversized files up front with a real sentence, and
-  a test asserts the cap still fits inside the body limit.
-
-### Count badges
-
-The count chips beside "Changes", "Staged" and "Unstaged" had backgrounds that were invisible:
-`--surface-3` on a `--surface-2` tab bar is a 1.1:1 luminance difference. Adjacent dark surfaces
-simply cannot carry a small element on fill alone — **borders are the tool that works at these
-levels**, so chips and the active tab now carry a 1px border plus fill, and the tab bar is inset to
-`--bg-base` so the active tab reads as lifted. Worth remembering the next time something dark
-"looks flat": reach for a border, not another surface step.
-
----
-
 ### 2026-08-18 · One accent value could not do two opposite jobs
 
 Buttons were unreadable: white-ish text on a bright cyan fill. The cause was using a single
@@ -649,18 +254,6 @@ border, not another step of the same grey. A zero count keeps the neutral border
 filled badge is a call to attention and zero has nothing to attend to.
 
 All six affected pairs were measured after the change rather than eyeballed.
-
----
-
-### 2026-08-18 · Clicking a project opens a chat
-
-"No chat open for flightdeck" was a dead end: every project click cost a second click for a
-decision nobody wanted to make. Selecting a project now opens its most recently used chat (by
-`lastMessageAt`, falling back to `createdAt`), and creates a fresh one when the project has none.
-
-Guarded with a ref keyed on the project id, so a failed creation cannot loop the effect. Deleting a
-chat deliberately does *not* auto-create a replacement — that would fight a user who is tidying up,
-and the panel still offers a New chat button.
 
 ---
 
@@ -795,109 +388,6 @@ looked correct, which is what produced the bug.
 
 ---
 
-### 2026-08-18 · Four UX corrections in the sidebar and Changes panel
-
-**The profile row is the button.** A 28px gear in the corner of a 44px row was a needlessly small
-target for the most-used control in the footer. The whole row now opens settings, with the gear kept
-as decoration *inside* the button — a nested button would be invalid markup and would swallow the
-outer click.
-
-**Selection is a fill plus an edge.** `bg-accent-subtle` alone is a 14% tint over a panel of the same
-family, which is hard to spot at a glance; the selected project now also carries a 2px accent bar on
-its left edge. Every row reserves that slot with `border-l-2 border-transparent`, so selecting
-nothing does not shift the layout.
-
-**The avatar is legible.** 36px with an accent fill and white text at 14px, matching the count
-badges, instead of a faint 28px circle with 11.5px accent text.
-
-**Remote actions are labelled buttons, not three arrows.** Fetch, pull and push as icon + word +
-count, in a three-column row. Three unexplained arrows in a corner is a guessing game — up and down
-could equally mean push/pull, expand/collapse, or sort — and "which arrow was push?" is not a
-question a tool should ask someone twice a day. Each carries a sentence in its title explaining what
-it does, and a non-zero count makes the button accent-bordered so "there is something to send" is
-visible without reading.
-
-**Testing note worth keeping:** the render test for selection could not drive the store. Zustand v5
-passes `getInitialState` as its `useSyncExternalStore` server snapshot, so `setState` is ignored
-during `renderToStaticMarkup`. Rather than reshape the component to suit a test, the rendered
-assertion checks the marker slot exists and the branch itself is asserted from source — with the
-reason written next to it, so the next person does not spend the same twenty minutes.
-
-
----
-
-### 2026-08-18 · Marks and fills are separate tokens
-
-Colouring the count badges by meaning exposed the same trap as the accent did: `--success`,
-`--warn` and `--info` are **marks** — bright, for icons and text on a dark surface — and white on
-bright green is about 2.3:1. Unreadable.
-
-So there are now four `--fill-*` tokens alongside them, dark enough to carry a white label:
-success `#15803D` (5.0:1), warn `#A16207` (4.9:1), info `#6D28D9` (7.1:1), danger `#B91C1C`
-(6.5:1), all holding in both themes. A test asserts badges use a `--fill-*` token and never a mark
-colour, because the failure is silent — the badge still renders, it just cannot be read.
-
-Tones assigned by what is being counted rather than at random: accent for totals and remote
-actions, success for staged (ready), warn for changed (in progress), info for stashes (set aside).
-
-**The badge was also not a circle.** `min-w-5 px-1.5` gives a single digit horizontal padding and no
-matching vertical padding, which is an oval. `size-5` fixes both axes; past 99 it widens into a pill,
-since a circle big enough for three digits would be a blob everywhere else.
-
----
-
-### 2026-08-18 · Branch and identity sit together, and the gear is gone
-
-The disabled settings gear in the Changes header opened nothing and occupied the corner where a real
-control belongs. Removed — the sidebar footer already reaches settings.
-
-In its place, branch and identity are two buttons in one row above the remote actions, styled exactly
-like Fetch / Pull / Push so the whole header reads as one family instead of one dropdown, one bar and
-three icons. They belong together because they answer the same question — *which context am I
-committing into* — and the identity was previously buried above the commit box, visible only after
-scrolling a long file list.
-
----
-
-### 2026-08-18 · The terminal, and where it lives
-
-`node-pty` on the server, `xterm.js` in the browser, one WebSocket per shell, opened in the selected
-project's folder.
-
-**It sits at the bottom of the centre column, not across the window.** A nested vertical panel group
-inside the chat column, drag-resizable, `Ctrl+J`, with an entry in the sidebar above the profile. The
-point of a terminal here is running a build and watching the file list react to it, so the Changes
-panel has to stay visible.
-
-**It is yours, not the agent's.** Nothing agent-reachable touches `server/pty.ts`. The agent runs
-commands through its own Bash tool and they appear as tool cards. A wedged shell cannot affect a run,
-and a run cannot type into your shell.
-
-**Disposal was the real work.** A PTY is an OS process: a closed tab, a reload, or a dropped
-connection leaves a shell running against a repository with nobody attached. `close` and `error` both
-dispose, shutdown walks the map, and starting a session with an id already in use disposes the
-previous one. Verified rather than assumed — two terminals opened, both sockets `terminate()`d with no
-close handshake, and the shell count returned to its baseline.
-
-**Reconnecting starts a fresh shell.** A PTY holds no replayable history, so "resuming" would show an
-empty screen mid-session and imply state that does not exist.
-
-**Loaded on demand.** xterm plus the WebGL addon is ~450 kB, and the terminal is opt-in — most
-sessions never open one. It is a lazy chunk, which brought the main bundle back from 1.10 MB to
-654 kB.
-
-**PowerShell before cmd** on Windows, with `FLIGHTDECK_SHELL` as the override. `COMSPEC` is cmd.exe,
-which makes a poor first impression in a tool aimed at people who type `git` all day.
-
-Two things worth knowing for anyone touching this:
-
-- **`node-pty` needed no compiler.** It installed from prebuilds and loaded under plain Node first
-  try. The electron-rebuild disaster that started this whole project was Electron's ABI, not node-pty.
-- **`AttachConsole failed` appears in the server log** when a PTY is killed after its console has
-  already gone. It comes from node-pty's forked console-enumeration helper, not from our process — the
-  server stays up and serving (checked: still answering 200 afterwards). Worth recognising rather than
-  chasing; in an Electron host the same throw used to cascade into a whole-app crash.
-
 ## Terminal profiles are detected, not configured
 
 A picker that lists shells the machine does not have is worse than no picker: every wrong entry is a
@@ -923,40 +413,6 @@ Git Bash worked. WSL reported `ready`, then Ubuntu failed to mount with `E_ACCES
 the honest outcome: detection can prove WSL is installed, not that a distro will start, and the real
 error reaches the user verbatim. Another entry in the running theme that the interesting failures only
 appear against a real machine.
-
-## The Changes panel refreshes from the stream, not from a watcher
-
-Watching the file list react while the agent edits is most of the reason the two panels sit side by
-side, and until now the panel only refreshed when a run *ended*.
-
-The trigger is the agent stream itself: a `tool_result` for a writing tool bumps the same
-`gitRevision` that a finished run bumps. No `fs.watch`, no polling — a watcher on ~20 repos would fire
-on `node_modules`, `.git`, and every build artefact, and would need debouncing anyway. The events we
-already have say precisely when something was written.
-
-Three details that each would have been a bug:
-
-**`tool_result` carries no tool name.** Only `tool_start` does; results correlate by id. Matching on
-`event.name` inside the `tool_result` branch typechecks against the union and then matches nothing —
-"a test that passes for the wrong reason" territory, so the writer ids are remembered at `tool_start`.
-
-**The shell tool is not called `Bash` everywhere.** A real handshake on this machine advertised
-`Task, Edit, Glob, Grep, NotebookEdit, PowerShell, Read, Skill, WebFetch, WebSearch, Write` — and no
-`Bash` at all. A `Bash`-only writer set silently skipped a refresh after every shell command on
-Windows. Found by running it against a scratch repo; no unit test would have. Unknown names (MCP
-tools) count as read-only: the run ending always refreshes, so an unrecognised writer costs a delay,
-never a miss.
-
-**A refresh nobody asked for must look like nothing.** `refresh({quiet: true})` does not raise
-`loading` (which spins the Fetch button and reads as network work), does not replace a working panel
-with an error banner when a background read fails, and is skipped entirely while a mutation is in
-flight — adopting a status read that raced a stage or a commit would show the wrong list. Nothing is
-lost by skipping, because the run ending refreshes again.
-
-Debounced at 700ms with a **4s ceiling**. The ceiling is the part worth keeping: a plain trailing
-debounce fed an edit every 300ms would never fire once, and a long run would sit still through the
-whole thing. Verified against a real run — Edit, Write and PowerShell each triggered a refresh; two
-Reads did not.
 
 ## No setting that does not do something
 
@@ -990,174 +446,6 @@ The Privacy section names paths and counts rather than describing them, because 
 locally" is a claim while `~/.flightdeck/attachments · 14 files · 8.2 MB` with a delete button is a fact.
 The purge builds its directory from `stateDir()` server-side; the client cannot name it, which is the
 whole safety of a recursive delete.
-
-## The build trigger runs server-side, not in the shell
-
-The request was a button that runs `git commit --allow-empty -m "trigger build"` and `git push`. It sits
-where it was asked for — the terminal header, beside Clear — but it does not type into the terminal.
-Three reasons, worst first:
-
-1. `git commit ... && git push` is **invalid in Windows PowerShell 5.1**, the default shell on this
-   platform. The chained form would half-run and read as a Flight Deck bug.
-2. Typed input goes to whatever the shell is currently running. Press it during a build and the text
-   lands in that process.
-3. There is already one audited push path. A second one built as a string is exactly what should not
-   exist.
-
-The cost is that output arrives as a toast rather than in the terminal, so the toast carries git's own
-summary verbatim.
-
-**`--allow-empty` is not "commit nothing".** It commits whatever is in the index — so with files staged,
-this button would ship them under the message "trigger build". A staged index is refused and the
-refusal names the files. Unstaged and untracked files are fine and were verified to stay put.
-
-**A failed push after a successful commit says so.** Reporting only "could not push" would leave the
-user unsure whether anything happened, and pressing the button again stacks empty commits. The error
-names the commit, the branch it is on, and `git reset --hard HEAD~1`.
-
-Verified against a bare upstream and a real clone rather than a mock: the commit arrived in the
-upstream log, the staged guard held, the empty commit was genuinely empty, and moving the upstream away
-produced the exact partial-failure message above.
-
-## A checkout fetches afterwards
-
-Ahead/behind is only meaningful against an up-to-date remote ref, and the counts right after a switch
-were as stale as the last fetch — which is how you push on top of something you never saw. Demonstrated
-on a scratch clone: immediately after switching to a branch a colleague had pushed to, the panel said
-`behind: 0`; the fetch made it `behind: 1`.
-
-It runs **after** the switch, not as part of it: the checkout is already done and reported, so an
-unreachable remote delays a number rather than the branch change. A failure is therefore a warning, not
-an error — the thing you asked for worked. It has its own `fetching` flag rather than sharing `busy`,
-because a slow network must not disable the menu you just used, and the branch chip shows a spinner so
-the wait is visible.
-
-## The deck, and what actually differentiates this tool
-
-Fair question from the user: everything built so far is VS Code in a browser tab. True, and the reason is
-that every feature until now used the architecture to be *equivalent* to an editor rather than to do
-something an editor cannot.
-
-The structural difference is not the diff viewer or the chat. It is that **one process already holds all
-twenty repositories.** An editor window knows about one workspace, so "which of my repos have
-uncommitted work, and how long has it been sitting?" is a question answered by opening twenty windows.
-That makes any cross-repository view the real differentiator, and the deck is the cheapest one with the
-highest hit rate — you look at it every time you open the app.
-
-Choices that matter:
-
-**`dirtySince` is the OLDEST changed file, not the newest.** Newest is when you last saved, which you
-already know. Oldest is "this has been sitting since Tuesday", which is the thing you forget. Confirmed
-useful immediately: on the author's real machine the deck surfaced `prototype` with a change a day old,
-above the repository they were actively working in.
-
-**Ranked, not alphabetical.** A deck of twenty equal cards is a list, not an answer. Missing folders
-outrank everything (nothing else on the card can be trusted), then stale dirty work, then unpushed
-commits, then work in progress, then being behind. Alphabetical order carries no information; recency is
-the tie-break, because among clean repositories the one you were in an hour ago is the one you are coming
-back to.
-
-**Fetch-all is a button, not automatic.** Ahead/behind is measured against local remote refs, so a deck
-that has not fetched reads 0/0 everywhere — the one number here that can actively mislead. But twenty
-fetches is real network work and doing it on every open would make the screen slow and chatty. Measured:
-four real remotes in 2.1s.
-
-**Bounded pool, per-repo timeouts, per-repo errors.** Each repository is two git spawns and spawning is
-the expensive part on Windows; six at a time reads four repos in 219ms. One wedged repository on a
-network drive must not hold the deck up, and one unreadable repository must not cost the other nineteen
-their card.
-
-The deck deliberately does not poll. Twenty repositories is forty processes: cheap once, rude every ten
-seconds — and this is a screen you look at deliberately, not a monitor you leave running.
-
-Three sibling ideas were considered and not built: broadcasting one prompt to several repositories (the
-biggest leverage, but it sits close to the multi-agent line this project deliberately drew), a
-cross-repo dependency drift matrix, and a work journal for handover and billing. The deck came first
-because it is felt on every single launch.
-
-## Usage accounting, and why the numbers are presented apart
-
-The CLI reports a run's cost and tokens once, in the `result` event, and then forgets. Nothing accumulates
-that per repository over weeks, so "which client is eating my five-hour window" and "what did a month on
-this repo come to" were unanswerable. One append-only line per finished run makes both arithmetic.
-
-**A separate JSONL file, not `state.json`.** That document is rewritten atomically on every change;
-appending thousands of records to it would mean rewriting the whole file to add 300 bytes. A log wants
-`appendFileSync`. Every line is validated on read, because the writer can be killed mid-write — a
-truncated final line is normal, and it costs one line rather than the file.
-
-**The four token counts are never summed.** A real Haiku run measured 10 input, 49 output, 0 cache read
-and 28,581 cache creation. One combined "tokens" number would be dominated by caching and would mean
-nothing, so they are stored and shown apart.
-
-**Cost is labelled notional wherever it appears.** `total_cost_usd` is what the tokens would have cost
-through the API; a subscription is not billed per token. Presenting it as money spent would be a lie, and
-the honest use — comparing one project against another — survives the label. Totals are rounded on the way
-out because summing real CLI costs yields `0.45736200000000005`.
-
-**Two traps in the result record, both of which fail silently.** There is no top-level `model` field: the
-model is a KEY of `modelUsage` carrying a `[1m]` context suffix, so `canonicalModel` is preferred. And
-`usage` uses snake_case while `modelUsage` uses camelCase for the same numbers — reading the wrong casing
-returns a confident zero. Pinned by a test against the captured sample.
-
-**The window is the CLI's, not ours.** `rate_limit_event` gives the real `resetsAt`, which is persisted to
-`state.lastRateLimit` because the CLI only mentions it while a run is in flight. Without one, the window
-falls back to the last five hours and the UI says so rather than implying precision. It is computed
-independently of the selected period, so viewing 90 days does not widen "this window" to 90 days.
-
-Runs are recorded even when the browser tab has closed: the run happened and it spent quota. And a run
-whose project was later removed keeps its history, labelled — dropping the row would make the totals
-disagree with the rows.
-
-## A total is not an answer
-
-The per-project table said *how much*; the immediate next question is *which run*, and then *which
-conversation*. So a project opens up into every individual run — timestamp, chat, model, turns, duration,
-tokens, cost — plus its chats ranked by cost, with one click from a run to the chat that caused it.
-
-`aggregateProject` reuses the same `add` and `round` helpers as the cross-project report rather than
-summing again. Two implementations of one sum is how a detail page ends up disagreeing with the row that
-led to it, and a test compares the two directly for exactly that reason.
-
-The run table is capped at 250 rows because 4000 rows is not detail, it is a wall — and the number
-dropped is returned and displayed, since a silently truncated table reads as "that is all there was". The
-totals above it still cover everything.
-
-Verified with three real runs across two projects: attribution came out 84%/16%, the drill-down listed
-them newest-first, and a chat deleted earlier showed as `Deleted chat` with its cost intact — which is
-the point of labelling rather than hiding it.
-
-## Whole-pane views are one field
-
-Settings, the deck and usage each take the entire pane. Three booleans could represent states that must
-never exist (settings *and* the deck open leaves the user with two "back" affordances that disagree), and
-every new view added another pair of writes to keep in sync. `view: 'workspace' | 'deck' | 'usage' |
-'settings'` makes the exclusivity a type instead of a convention, and `Esc` has exactly one meaning:
-return to the workspace.
-
-## Attachments needed `--add-dir`
-
-Reported with a screenshot: a pasted image did nothing, and the tool card read *"Claude requested
-permissions to read from .../.flightdeck/attachments/...png, but you haven't granted it yet."*
-
-The cause is a consequence of an earlier decision. Attachments are stored outside every repository — a
-screenshot is not part of anyone's source tree — and the path is passed to the agent rather than the bytes,
-to keep a 2 MB image out of the context window. But outside the repository means outside the session's
-working directory, and the CLI refuses tool access there. Flight Deck has no approval channel to answer the
-request with, so the file was unreachable in every permission mode except `bypassPermissions`.
-
-Fixed by passing `--add-dir <attachmentsDir>` on every run. One directory, owned by Flight Deck, granting
-nothing over the user's own files. Passed on resumed sessions as well, because a chat can refer back to a
-file attached several turns ago.
-
-Two smaller things fell out of it. The attachments path had two definitions — the writer grouped by day
-under `stateDir()`, the storage route used the parent — so it now lives in `platform.ts` with everything
-else machine-specific, and a test forbids rebuilding it elsewhere. And the feature had no test that would
-have caught this: the new one asserts the flag, its argv shape, and that only that one directory is granted.
-
-Verified with a real run rather than by reading the help text: an 8x8 magenta PNG through the real upload
-route, its path in a real prompt, `Read` returning `isError=false` with base64 image content, and the model
-answering "Magenta."
 
 ## Stopping background servers on Windows
 
@@ -1203,31 +491,6 @@ Three theories were tested against the real CLI before writing any of this, and 
 import path already sets `lastMessageAt` so the first message resumes rather than claiming the id. Which is
 the point of the fix: the tool has to report what actually happened rather than have someone guess at it
 afterwards.
-
-## Usage from transcripts, and the cost column that does not exist
-
-"Why can't I see the usage, especially for this project after this long conversation?" Because `usage.jsonl`
-only records runs Flight Deck spawned. The conversation in question was a Claude Code session in an editor:
-same quota, same repository, invisible here.
-
-Transcripts fix it. Every assistant entry carries `message.usage` with real token counts and a real model,
-and sessions are found by the CLI's own encoding of the cwd, so anything run in a project's folder counts.
-On this machine that surfaced 17 sessions for one project — 1,623 assistant messages and 1.8M output tokens,
-of which one session was 1,558 messages on its own.
-
-**There is no cost in a transcript.** `total_cost_usd` lives in the `result` record, which `-p` writes to
-stdout and never to the file. Two honest options existed: price the tokens with a built-in table, or report
-tokens and say cost is unavailable. A price table would be wrong the day rates change and would make the one
-number someone might act on a guess, so transcript sessions are reported apart from the cost figures, with
-that stated in the UI.
-
-Performance mattered because the transcript that prompted this is 15 MB. Lines are prefiltered on the
-substring `"usage"` before parsing: 42ms to read, 38ms to scan, 175ms for all 17 sessions. `message.usage` is
-snake_case while the result record's `modelUsage` is camelCase — reading the wrong one returns a confident
-zero, so a test pins the casing.
-
-The page's empty state now requires BOTH sources to be empty. "Nothing recorded yet" while a 15 MB
-transcript sat on disk is what made this look broken rather than incomplete.
 
 ## Update checks ask git, not GitHub
 
@@ -1309,70 +572,6 @@ engineering around: any half-finished client edit takes the window you are worki
 is a terminal. `npm run typecheck` after an agent touches client code is the cheap guard; doing that work in a
 second checkout is the safe one.
 
-## Commit history is read-only, and paged by skip
-
-A History tab beside Staged and Unstaged, because a past commit is still source control rather than a separate
-place. It lists commits, expands to their files, and shows any file's diff through the same renderer as the
-working tree — so a change reads the same whether it is five minutes or five months old.
-
-**No revert, no reset, no cherry-pick, and no route that could become one.** A test asserts those words appear
-nowhere in the file and that history registers no write routes at all. Looking back at a commit is a different
-act from undoing it; the second belongs in a terminal where it is deliberate.
-
-Paging asks for one row more than it shows and reports `hasMore` from the overflow, so a repository with 40,000
-commits never pays for a count. `skip` rather than a cursor, because git counts from HEAD: a commit made
-mid-scroll shifts the window by one, which duplicates a row rather than skipping one, and the client
-de-duplicates by sha.
-
-Five parsing details, each found by running real git rather than writing fixtures: `%D` prints `HEAD -> main`,
-which collapses to a single chip; a rename arrives as `dir/{old => new}.ts` with the prefix factored out; a
-binary file reports `-` where a count belongs, so `Number(x) || 0` and not `Number(x)`; `--numstat` has no
-status letter and `--name-status` supplies it; and an empty repository makes `git log` fail, which is "no
-commits yet" rather than an error. The commit body is a separate `--format=%b` call, because a message can
-contain the separator the format string uses.
-
-## Word-level diff: similarity counts words, not punctuation
-
-A unified diff says a line went out and another came in. When one identifier changed inside eighty characters,
-reading it means comparing two nearly identical rows by eye — so the changed words are picked out inside the
-row.
-
-Token-level LCS rather than character-level: a character diff of `foo(a)` becoming `bar(a)` highlights fragments
-of both names, where word boundaries keep identifiers whole. The cost is quadratic in tokens, which is nothing
-at these sizes, and Myers is not worth the complexity.
-
-**The part that took two attempts was the similarity floor.** Below some amount of shared content the two lines
-are different lines rather than an edit of one, and highlighting those word by word produces a stripe of noise
-that hides the shape of the change. Measuring similarity over all tokens put `alpha(beta, gamma)` and
-`delta(epsilon, zeta)` at 57 per cent — they share brackets, a comma and a semicolon — so a complete rewrite
-came out striped. Counting words only scores that pair at zero, which is the truth. Whitespace-only differences
-are left plain for the same reason: reformatting would otherwise light up the gaps between unchanged tokens.
-
-Verified on a real commit from this repository: one pair highlighted (`Ctrl` becoming `Shift`, plus the appended
-text) and twenty-two lines left plain because they were replacements rather than edits. The emphasis is the
-row's own hue at roughly three times the alpha — a different hue would read as a third kind of change.
-
-## Slash commands: verified before built
-
-The first thing done was not code. A `.claude/commands/hello.md` containing "reply with exactly SLASHWORKS" was
-run through `claude -p`, because autocomplete for something that silently did nothing would be worse than no
-autocomplete at all. It returned `SLASHWORKS`, and later did so again through Flight Deck's own stream.
-
-That check also produced a false negative worth recording: `claude -p "/hello"` at a Git Bash prompt answers
-"what would you like me to do with `D:/tools/Git/hello`", because MSYS path-translates any argument beginning
-with a slash. It looked exactly like slash commands not working headless. Flight Deck sends prompts as JSON on
-stdin and is immune, but anyone testing this from bash needs `MSYS_NO_PATHCONV=1`.
-
-Commands are read off disk because there is no headless route that lists them. That means this code encodes the
-CLI's layout conventions, so it is written to fail quietly: a missing directory contributes nothing, and a file
-without frontmatter still becomes a command described by its first line.
-
-**The interaction that matters is Enter.** Enter now sends, so an unguarded Enter would fire `/dep` as a prompt
-instead of completing it to `/deploy`. The menu takes Enter, Tab and the arrows while it is open, and a test
-asserts that guard sits before the send. The menu opens upward because the input is already at the bottom of the
-window, and picking happens on `mousedown` because the textarea's blur would otherwise close the menu before a
-click could land.
-
 ## Portability is now enforced, not trusted
 
 Asked directly: why does the repository mention a specific drive and username at all, and would that stop anyone
@@ -1417,66 +616,6 @@ trap as a test that passes for the wrong reason, so the plant now asserts its ow
 run.
 """
 
-## Dropping a stash is checked against the stash you saw
-
-There was no way to delete a stash at all: the row offered restore and nothing else, so an unwanted stash could
-only be removed by applying it or by going to a terminal.
-
-`git stash drop` takes a position, and dropping one renumbers everything after it. That makes an index-only delete
-quietly dangerous: the list on screen goes stale the moment anything else touches the stashes, and the second
-click lands on a different stash than the first. Demonstrated in the test with real git — position 1 holds
-"second work", and after that drop position 1 holds "first work".
-
-So the request carries the subject the row displayed, and the route re-reads the list and refuses on a mismatch
-rather than dropping something the user never chose. Verified live against three real stashes: the repeat request
-came back with "Position 1 now holds ... rather than ..." and nothing was dropped.
-
-It always confirms, regardless of the confirmation-level setting, and the dialog names the stash. This is the one
-action in that panel with no way back — the reflog technically keeps the commit for a while, but nothing in this
-UI can reach it and no ordinary user will, so it is treated as permanent.
-
-## Fast-forward is allowed; merge is still not
-
-The workflow asked for: a pull request lands on the host, so `origin/dev` moves ahead, and the trunk needs to
-catch up before being pushed. In a terminal that is `git merge --ff-only origin/dev`. In this tool it was
-nothing, because SPEC said no merge belongs here.
-
-That rule was right about the thing it was protecting against, and too broad about the mechanism. What makes a
-merge dangerous is the part that decides something: a merge commit invented on your behalf, a conflict to resolve
-half-way through, history rewritten. `--ff-only` does none of it — the branch pointer moves to a commit that
-already contains yours, or the command refuses and nothing changes. Pull has always been `--ff-only` for exactly
-this reason, and the update feature fast-forwards the install itself. So the shape was already in the codebase;
-the rule just had not caught up.
-
-Sharpened rather than dropped, in all three places it appears: `--ff-only` is allowed, and a merge that would
-create a commit stays in a terminal. `--no-ff`, `--squash`, `-X` and strategy options are unreachable, with a
-test asserting they appear nowhere in the route.
-
-Guarded on four counts, each verified live against a real remote and two clones: a dirty tree is refused before
-git is asked, so the message is about what to do rather than about paths; the branch you are already on is
-refused; a ref that is not a commit is refused by name; and a genuine divergence comes back with git's own words
-("Diverging branches can't be fast-forwarded"), with `HEAD` confirmed unmoved and nothing left half-merged.
-Nothing is pushed — that stays a separate, deliberate act, and the toast says so.
-
-**Two things came out of building it.**
-
-The request was to consider hiding the button unless you are on the trunk. It shows always, and the confirmation
-carries the warning instead: it names the branch being moved, and when that is not the repository's default
-branch the dialog turns danger-toned and says "You are on dev, not main". A fast-forward cannot lose work, so
-removing the capability costs more than the mistake it prevents — and the dialog prevents the mistake anyway. The
-default branch comes from `origin/HEAD`, falling back to a conventional name only if it actually exists, and to
-null rather than guessing.
-
-**And a real bug, found because the new action sat next to it.** The branch list carried a bogus `origin` row:
-git abbreviates `refs/remotes/origin/HEAD` to plain `origin`, which does not end in `/HEAD`, so filtering the
-short name let it through. Now filtered on the full ref. It only appears in a clone of a repository that already
-had commits, which is why it survived every earlier test — the fixtures cloned empty repositories.
-
-The remote list also used to hide branches with a local counterpart, on the grounds that the local row reached
-the same thing. True for checkout, false for a fast-forward: after a merged pull request `origin/dev` is
-precisely the ref that is ahead of local `dev`, and it was the one ref that could not be selected. They are shown
-now, labelled with the local branch that tracks them.
-
 ## The launcher is generated, and two bugs only showed up when it ran
 
 A pinnable icon that starts the dev server and opens the browser. Three scripts, no dependencies —
@@ -1519,45 +658,9 @@ verbatim, so the three committed logo PNGs are wrapped with a six-byte header an
 re-encoded, which means the icon is exactly the artwork already in the repository, and a test walks the entries
 to check each one really is a PNG inside the file's bounds.
 
-## A run button, and why it types into the terminal
-
-Asked for as "check its run script, execute it, start the project", with an open question about where the button goes.
-It went in the chat header beside the model picker, which was the suggestion — that row is about the project, and the
-button is the one control there that acts on the project rather than the conversation.
-
-**The real decision was where the output goes.** A dev server prints continuously, is stopped with `Ctrl+C`, and
-should die with the thing that started it. All three of those are what a terminal already is, so the button opens the
-drawer and types the command. Scrollback, colour, signals and lifetime then need no thought: they are whatever they
-are when you type it yourself. Inventing an output panel would have meant reimplementing each of those, worse.
-
-This is the opposite of the choice made for the build trigger, which deliberately avoids the shell — and the
-distinction is worth stating because both are defensible. That command is fixed, short, and its result is a git state;
-`&&` breaks in PowerShell and typed input would land in whatever is running. This command is long-lived and its log is
-the entire point.
-
-Three details:
-
-**A queue of one, in the store.** The button lives outside the terminal, and the terminal may not be open. Writing to
-a socket that does not exist yet loses the command silently, so `runInTerminal` opens the drawer and leaves the
-command in `pendingCommand`; the terminal types it once its socket is ready and clears it immediately, so a re-render
-cannot type it twice.
-
-**Enter is a named constant.** It was first written as a literal carriage return inside a template string, where it is
-invisible — and the first tool to normalise line endings turns it into CRLF or drops it, after which the command is
-typed into the prompt and never runs. `String.fromCharCode(13)`, with a test forbidding the literal.
-
-**The package manager comes from the lockfile.** Running `npm run dev` in a pnpm workspace works often enough to be
-dangerous and fails confusingly when it does not. Checked most-specific first, because a repository mid-migration
-usually still carries a stale `package-lock.json`.
-
-Verified end to end against a real shell rather than only in tests: the socket was driven exactly as the queue does,
-`npm run typecheck` appeared at a Git Bash prompt, tsc ran, and the prompt returned.
-
-**One UI bug, reported from a screenshot.** The split control was two bordered buttons meant to abut, and the adjacent
-borders rendered as a visible gap — it read as two separate controls. Rebuilt as a single bordered container with one
-internal divider and `overflow-hidden`, so there is no seam to render badly at any zoom level.
-
 ## Shells belong to projects, not to sockets — reversing an earlier decision
+
+*Update (rebuild): there is now one shell, not one per project; the detach-don't-kill behaviour below is unchanged. See "The rebuild".*
 
 Reported from use: start a dev server in project A, switch to project B, start one there, and A's server is dead. It
 looked like the second project had taken over the first.
@@ -1605,45 +708,6 @@ And the marker never matched: `console.log('TICK', n)` colourises the number, be
 is a TTY and a PTY is one — the output was `TICK <ESC>[33m2`. Concatenating into one token fixed it. That also
 explained a second failure that looked unrelated, where a leaked session made a later test count three shells instead
 of two: the leak came from a `dispose` sitting after the failing assertion instead of in `finally`.
-
----
-
-### 2026-08-20 · The deck gains a filter, a sort, and the one fact only the server knows
-
-The deck ranked twenty projects by what wants you and offered no other question. Ranking is the right
-default and a poor monopoly: "where is the repo whose name I know" and "which of these has a server
-running" are not answered by any ordering of the same twenty cards.
-
-So: substring search over **name and path** — half the time you remember the folder, not the project name,
-and a forward slash typed into it finds a backslash path or search is useless on Windows. Chips for the
-states you actually ask about, each carrying its count so a chip whose answer is zero can be seen to be
-zero rather than pressed to find out; a zero chip is disabled rather than hidden, since a row that
-reshuffles as repositories change state is harder to aim at than one with a dead key in it. Sorts for
-activity, changes and name, with attention still the default.
-
-Nothing fuzzy, and no persistence. Fuzzy matching over twenty short names mostly produces surprises, and a
-remembered filter is how a screen greets you by hiding most of your projects with no visible cause.
-
-**The addition that is not a filter: `shellRunning`.** Shells now outlive the panel that opened them, which
-was the right fix and left a hole — a dev server can be alive in a project you have not looked at all day,
-holding a port, and nothing in the app said so. The deck already answers "what is true across every
-project", so it answers this one too: a badge on the card, a count in the header, a chip, and a stop that
-does not require opening the project first. That last one needed a route — the socket's `stop` only reaches
-a shell whose panel is open — and a list you cannot act on is a worse answer than no list.
-
-The card had to stop being a `<button>`, because it now carries controls and a button inside a button is
-invalid HTML that browsers repair by dropping the nesting, losing a click handler rather than merely looking
-wrong. It is a `div` with `role="button"` and Enter/Space by hand, and the controls stop propagation so
-pressing one is not also a press on the card.
-
-Verified live rather than only in tests: attaching a shell flipped the field to true, closing the panel left
-it true, the stop route returned `{stopped:true}` and then `{stopped:false}` on a second call, and the
-overview agreed at each step.
-
-One honest note: `mergeFf`'s `origin/HEAD` test failed once in a full parallel run and passed alone and on
-re-run. It calls `git remote set-head origin -a`, which queries the remote, so contention is the likely
-cause. Recorded rather than fixed blind — a test touched to silence a flake it does not understand is worse
-than a flake.
 
 ---
 
@@ -1769,181 +833,6 @@ The terminal route is kept, demoted to "or run `gh auth login` in the terminal",
 CLI's own flow. The device-code banner stays too: it is generic, it is tested, and the next CLI to print a code
 in that terminal will be caught by it.
 
-### 2026-08-20 · Review is local, and it reviewed itself first
-
-The valuable half of "AI PR review" needs no GitHub at all. The moment a review is worth having is *before* the
-pull request is raised, while acting on it is free — and at that moment the change may not be pushed, may not be
-committed, and the repository may not be on GitHub. So branch review is git plus the agent, and it sits outside
-the `gh` gate: it works for every imported project, including one whose remote is elsewhere and one with none.
-
-Three choices worth keeping.
-
-**The diff is not pasted into the prompt.** The agent gets the base sha and runs `git diff` itself, which costs
-less context than a pasted patch and lets it read whole files around anything it is unsure about. A reviewer
-that cannot see the caller of a changed function is guessing, and guesses are what teach people to ignore a
-reviewer. Untracked files are named explicitly, because no diff against a commit contains them — and on the
-first run they were nine of the twelve things worth reading.
-
-**The base is the project's fast-forward ref, measured at the merge base.** Here that is `origin/dev`, which no
-default-branch guess would produce: pull requests go to dev and main only ever fast-forwards. And a merge base
-rather than the tip, or every commit the base has gained since you branched is attributed to you.
-
-**Findings are a schema, not prose.** Prose is skimmed once and never reopened; a claim with a file and a line
-is one you can go and check. The parser is deliberately tolerant — last block wins, since a reply often echoes
-the example first; a nonsense severity becomes medium; a non-line becomes null — and a reply it cannot read
-keeps `raw` and sets `parsed: false`, because an empty findings list renders as "nothing to raise", which is
-the one wrong answer this feature can give.
-
-`plan` mode is the other guarantee: the reviewer cannot edit the tree it is judging, from the CLI rather than
-from a prompt asking it nicely.
-
-**The first run reviewed this repository's own uncommitted diff — the PR page, the tool gate, the device-code
-banner and the review endpoint itself — and found ten things, of which eight were real.** Three were in the
-review feature's own code, and every one is now fixed:
-
-- The review SSE wrote to the socket after the client had gone, which the chat route has always guarded and
-  this one did not; it also dropped `rate_limit` and ignored the `maxTurns` cap.
-- `parseReview` kept findings with no file, contrary to the comment sitting directly above it.
-- The device-code matcher took the *first* code in the buffer rather than the last, so a retried login offered
-  the dead one — and the test named "only the most recent code is read" asserted the opposite, agreeing with
-  the bug.
-- The `/code/i` prefilter meant `Press Enter to open <url>` never reached the matcher, so the previous day's
-  fix for the missing link was dead code that could never run.
-- A banner raised from replayed scrollback would have offered to press Enter into whatever the shell was running
-  today; history is now flagged `replay` and rendered without being read.
-- A failed `/api/tools` request left the PR page as a skeleton that never resolved, with only a faded toast to
-  explain it.
-- `scoop` could never be detected: Node refuses to spawn a `.cmd` without a shell, and scoop ships as
-  `scoop.cmd`. Existence checks for package managers now go through `where`/`which`, which finds shims and app
-  execution aliases both; running a tool ourselves still means spawning it.
-- One test asserted the presence of the very strings it claimed to forbid, and could not fail for its stated
-  reason.
-
-That is the strongest argument for the feature I could have produced deliberately, and it is why the cost is
-worth stating plainly: **$2.58 for the twelve-file review, $0.22 for a one-file one.** It is not free, it is
-not automatic, and it found eight real defects in code written an hour earlier by the same model that reviewed
-it.
-
-Next, in order: list a project's open pull requests (per project, from its own remote — never a browser of every
-repo on the account), review one by fetching it into `refs/flightdeck/pr-N` so no branch is switched, and only
-then line comments — selected by hand, previewed, and posted as a single pending review nobody else sees until
-you submit it.
-
-**Same day: the PR list, and why the page invited a wrong reading.** Reported as a bug — a repository with three
-open pull requests showed "Nothing differs from origin/dev". Nothing was broken: that sentence came from the
-branch reviewer, which looks at the *local* checkout, and the local checkout was clean. The three pull requests
-are other people's branches on GitHub, which the branch reviewer never looks at.
-
-But a page titled "Pull requests" whose only populated card talks about a local branch will be read that way
-every time, and "listing them is the next piece" is a poor substitute for listing them. So they are listed now.
-
-The repository comes from the project's own `origin`, parsed for every shape git accepts. Not a browser of every
-repository the account can see: the imported projects are the unit of work, and a repository with no local clone
-has no diff to review anyway. One read-only `gh pr list`; nothing here merges, closes, comments or edits.
-
-Two details worth keeping. Every failure is a state that explains itself rather than an empty array — an empty
-list and "this account cannot see that repository" look identical if you only render the array, and only one of
-them has a fix. And `NO_ACCESS` says both possibilities out loud, because **GitHub answers
-`Could not resolve to a Repository` for "does not exist" and "you cannot see it" alike**, deliberately, so that
-private repositories cannot be enumerated. Guessing at one of those would tell someone their repository does not
-exist while they have it open in another tab.
-
-The `maxBuffer` bump is not cosmetic: fifty pull requests of JSON exceeds Node's default 1 MB pipe buffer, and
-exceeding it kills the child with ENOBUFS rather than truncating — a failure that would have read as "GitHub
-returned nothing".
-
-**A note on the portability rule, which earned its place again.** The remote-parsing fixtures have to contain
-clone URLs, and the rule rejected them. It then rejected the comment written to explain them, for naming a
-scheme. Both refusals were right, and the answer was to compose the URLs from named host constants and allow
-only the *composed* form — a URL built from a variable cannot hardcode a host by definition. Widening the rule
-to admit a real host would have been the easy fix and the wrong one.
-
-**Immediately after: the list is cross-project, and never filtered by branch.** Two reports in one message, and
-they landed differently.
-
-"Why limit to the dev branch?" — it never was. Only `--state open` is passed, so every open pull request appears
-whatever it targets. Every row happening to read `→ dev` is what created the impression, because in these
-repositories everything does target dev. Nothing to change in the code, but a test now pins the absence of
-`--base` and `--search`: adding one later would silently hide work, and the impression shows how invisible that
-would be.
-
-"I can see only realty PRs" — that one was real. The list followed the selected project, so three pull requests
-in another repository were invisible until you clicked into it. That is the same mistake the deck exists to
-avoid: an editor knows about one repository, and the whole reason this page is not a browser tab is that it can
-know about all of them. It is now one `/api/pulls` call across every project, grouped, four concurrent at most,
-with one repository's failure costing only its own rows.
-
-Ordering: the project you are in stays top, then whatever moved most recently, then unreadable repositories,
-then quiet ones. Quiet ones are still listed — "nothing open" for a repository is an answer, and a list that
-silently drops it invites exactly the question this change came from.
-
-### 2026-08-20 · A list and a detail pane, and reviewing someone else's pull request
-
-"Everything is spammed in one card, very inconvenience" — fair, and the fix was structural rather than cosmetic.
-Branch review, then five projects' pull requests, then a diff, then findings, all in one scroll: four pull
-requests were enough to make it unusable, and a review of a 600-line change has nowhere to be.
-
-So the page is a list and a detail pane, resizable like every other split here. That is where mail clients and
-code-review tools all end up, for the reason that applies here too: the list has to stay scannable *while* you
-read one thing in full. Branch review is the first row, so the ungated local half is the default view rather
-than something to find.
-
-**Reviewing a pull request fetches its commit and checks nothing out.**
-`git fetch origin --force pull/N/head:refs/flightdeck/pr-N`, a ref in a namespace this tool owns. Verified on a
-real pull request before any of it was built into anything: the ref appeared, the diff against the merge base
-matched GitHub's own +183/−15, `git status` on the checked-out branch was unchanged. `gh pr checkout` would have
-been one command and would have moved someone's working tree, which is the one thing this project does not do.
-
-The ref is what makes the review worth having: the agent reads whole files at the pull request's revision with
-`git show <ref>:<path>`. Your copy of a file it changed is a *different file*, and a reviewer reading the wrong
-one produces confident nonsense. Forced, so a pull request that gains commits reuses its ref.
-
-The diff needed no new code at all — `gh pr diff` returns text, and `DiffView` takes text.
-
-**First real run, on a live pull request** (7 files, +183/−15): 12 turns, $0.81, four findings, the strongest of
-which was hooks called after an early return — a real React bug, in code neither of us wrote. It also exposed a
-UI lie: **zero `Read` calls**, because at a ref it reads with `git show` instead, so "files read" honestly said
-0 while it worked through twelve commands. Progress now counts both.
-
-Still nothing that writes: no merge, no close, no comment. Posting findings back is the last piece and stays
-last — it is an outward-facing write to a repository colleagues read, made from a reviewer that is sometimes
-confidently wrong, and it will be selected by hand, previewed, and posted as a single pending review nobody else
-sees until it is submitted.
-
-### 2026-08-20 · The palette was correct and dull, so it was punched up
-
-"Make the whole app colors punchy like this, right now looks little dull", with a violet mock attached. Fair:
-every pair in the palette was measured and documented, and the result still had no life in it. Correct is not
-the same as good.
-
-Four levers, in order of how much they mattered.
-
-**The ground, not the panels.** `--bg-base` went from `#101319` to `#0D1017` and the panels stayed where they
-were. The depth of a dark interface is the distance between the ground and what sits on it; tinting the panels
-to "add richness" only muddies them.
-
-**Text.** `--text-muted` moved from the 3:1 incidental floor to 4.6:1 and primary to 16.2:1. Most of what read
-as "washed out" was text sitting at its minimum rather than colour being absent.
-
-**The default accent, cyan → violet.** This one is a real reversal, and CLAUDE.md's rule 2 said "the accent is
-cyan" in as many words. The reason behind that rule was never cyan itself — it was that the accent must never be
-mistakable for a diff's green or red. Violet satisfies it and has chroma the cyan *fill* cannot: `#0E7490` is
-dark and desaturated because it has to carry white text at 4.5:1, and a whole screen of it reads as tired.
-Cyan remains one keystroke away, along with five others.
-
-**Hover goes darker for most accents now.** `#8B5CF6` is the obvious brighter-violet hover and it measures
-4.23:1 with white — an unreadable label. Same for `#3B82F6` (3.68) and `#0891B2` (3.68). Green already darkened
-on hover for this reason; now violet, blue, amber, pink and red do too. A readable button beats a convention.
-
-**And the discipline got a test.** DESIGN.md had claimed for months that every pair was "measured, not chosen by
-eye" — with nothing enforcing it, so it decayed. `test/palette.test.ts` parses the shipped CSS and checks text on
-all four surfaces, white on every fill, every mark on all three planes it can land on, and every accent as both
-fill and mark in both themes. It immediately found `--danger` at **4.27:1 on `--surface-2` and 3.66:1 on
-`--surface-3`** — under the floor since the token was written, because it had only ever been checked against
-`--surface-1`. `#EF4444` became `#FF5C5C`: punchier *and* passing on all three.
-
-Nothing about the semantics moved. Green is added, red is removed, and the accent is still neither.
-
 ### 2026-08-21 · One wrong character in a directory name broke three features
 
 "When I open a new chat and refresh the page, that prev chat won't be visible." The chat was there. Its
@@ -1988,54 +877,104 @@ that the format was checked — only a fixture from a real machine is.
 
 ---
 
-### 2026-11-21 · Workflow: delegation inside one session — reversing the first decision, narrowly
+### 2026-12-17 · The rebuild: a workflow builder, not a git client
 
-The first entry in this file chose a local console over a multi-agent harness, and said what would change
-it: "work regularly needs two agents progressing in parallel". The request that arrived was exactly that —
-hand over a task, have a lead plan it, delegate frontend and backend in parallel, and have something test
-it — so the decision is reversed. What matters is how little of it.
+Flight Deck began as a console for twenty repos: pick one, chat, review the diff, commit. Over time it grew
+a Changes panel with a diff renderer, staging, commit drafting, branches, stash, history, a cross-project
+deck, branch and pull-request review, usage and cost accounting, attachments, session import, scripts, a
+command palette, and a Lead-Engineer task page. The app has been rebuilt around a different job: **building and
+running your own development workflows across the repos you import**. The five pages are Workflows, Projects,
+Chat, Terminal, Settings.
 
-**What the old harness cost was never the delegation.** It was the machinery around it: a worktree per
-agent, an `npm ci` in each, env files copied across, a router passing messages between processes, and a
-scheduler waking them up. None of that is here.
+**Why the per-project workspace, deck, PR and usage views were dropped.**
 
-- **One process per task.** A task is one headless `claude` session in the project's folder. The roles are
-  agent definitions on its command line (`--agents`), and the CLI's own delegation runs them. Flight Deck
-  starts one process and watches it.
-- **One working tree.** Specialists edit the same tree as the lead, which is told to give each one files of
-  its own. No worktrees, no per-agent branches — so the 2026-08-18 safety model stands untouched: the agent
-  never commits, pushes or switches branches; `git diff` is the audit log; the human commits.
-- **Nothing scheduled, nothing remote.** A task starts when a button is pressed.
+- They answered "what is happening in each repo", and an editor, a terminal and `gh` already answer that.
+  Re-implementing git well is a large, never-finished job (most of this file's older entries are the evidence),
+  and it was the part of the tool that least needed to be ours.
+- The new purpose needs repos as *targets* — something a step acts on — not as things to inspect. Keeping the
+  inspection surface would have made the app two products with one sidebar.
+- Less code to understand in one sitting is a stated goal (hard rule 7). Roughly the whole git route surface,
+  `server/review.ts`, `server/usage.ts`, `server/transcriptUsage.ts`, `server/workflow.ts`, `server/tasks.ts`
+  and their tests went with the views.
+- What was removed is not lost: it is in git history, and the safety rule that those features were built under
+  (the agent never commits, pushes or switches branches) is kept.
 
-**A task's run belongs to the server**, which is the one structural difference from a chat. A chat's stream
-is its HTTP response, so closing the tab stops the agent — right for a conversation, wrong for something
-you start and leave. Tasks are started by `server/tasks.ts` and viewers attach and detach.
+**Why workflows are files, not rows in `state.json`.** One JSON file per workflow under
+`~/.flightdeck/workflows/<uuid>.json`.
 
-**Which is why a task has an event log, against "store no message history".** That rule holds for chats
-because the CLI's transcript replays them whole. It does not replay a task: which specialist did what, what
-was denied, what each reported back arrive as stream events the transcript does not carry. The log is the
-translated `UiEvent`s, one per line, deleted with the task.
+- A graph is the largest thing the user will own, and it will be rewritten on every node drag. Rewriting the
+  whole state file (projects, chats, settings) to save a position is wasteful and makes every save a risk to
+  the project list.
+- A corrupt file then costs one workflow, not everything. The list skips a file it cannot parse and leaves it on
+  disk to be looked at.
+- A file can be read, copied to another machine, or committed to a repo by the user. That is the closest thing
+  to an export this app needs, and no database is needed for it.
+- The id is generated by the server and matched against a UUID pattern before it is used in a path, because a
+  caller-supplied id would be a path.
 
-**Permissions: an allow list, not a bypass.** A headless run cannot ask, so a task that must run tests
-needs its commands allowed up front. The choice was between allowing those and `bypassPermissions`. The
-project's check scripts are detected and allowed by prefix; everything else that executes is denied and
-surfaced as a blocker. A denied check is reported as not run — which is the honest outcome, and the lead is
-told to say so.
+*Would change it if:* workflows need querying across each other (run history, search), at which point one file
+per workflow stops being the right unit for the history, though perhaps not for the definition.
 
-**Verified by running it**, in a scratch repository, before any UI existed:
+**Why one chat bound to Flight Deck's own repo.** The chat page talks to Claude about Flight Deck itself: the
+reserved project id `@flightdeck`, resolved server-side (`SELF_PROJECT_ID`, `resolveProject`) to the install
+directory and never stored, since the install can move. Per-project chats existed to discuss each repo, which
+is now the job of a workflow step (`agent`) rather than a conversation, and building the app is exactly the case
+where you want Claude beside it. The `@` cannot appear in an id derived from a folder name, so it cannot
+collide. The server routes still accept any imported project's id; the UI does not offer it.
 
-- The delegation tool is `Agent` and specialists report through `system` records (`task_started`,
-  `task_progress`, `task_notification`), each carrying the launching call's `tool_use_id`.
-- On Windows the shell tool is `PowerShell`. An allow list written for `Bash` alone left `npm test` denied;
-  rules are now written for both.
-- A delegating run emits more than one `result`. Treating the first as the end would have marked every
-  delegated task finished while its specialist was still working.
-- The first detection pass allowed `test:watch` on a real project. A watcher never exits; it is excluded,
-  along with anything named like a deploy.
+**Why one universal terminal.** A single shell, keyed `'universal'` in `server/pty.ts`, started in the home
+directory. A shell per project made sense when the project was the page you were on. Now no page is "about" one
+repository, so a shell with no project has no better place to start than home, and one shell is easier to find
+than twenty. The keep-running behaviour from the earlier terminal decisions is unchanged: closing the socket
+detaches and the shell keeps going, so a dev server survives navigating away.
 
-**What it does not do.** The stage shown is inferred from the kind of work last observed, so it cannot tell
-reviewing from implementing. Two specialists are kept out of each other's files by instruction, not by
-isolation. And the deny rules match command text — the diff you review is still the control that matters.
+**What deliberately stays the same.** The stack, the `claude` CLI as the agent (spawned only in
+`server/agent.ts`; the only shell spawn in `server/pty.ts`), the no-database rule, the token-only colour rule,
+and the standing constraint from the earlier multi-agent decisions: **Flight Deck runs one `claude` session per
+task and does not build its own orchestrator, message bus, worktrees or per-agent branches.** (The previous
+Lead-Engineer Workflow page was an experiment in delegation inside one session. It was removed with the rest;
+that decision is only kept as this constraint.)
 
-*Would change it if:* specialists regularly collide in one tree. That is the point at which isolation earns
-its overhead, and not before.
+**What is not built.** The workflow node editor and the runner. Today the Workflows page lists, creates and
+deletes workflows; nothing edits a graph and nothing executes one. `shared/workflows.ts` declares the shape
+(triggers `manual`/`webhook`/`schedule`, step kinds `agent`/`http`/`git`/`branch`/`note`) so the editor and runner
+have a stable thing to be built on. A declared kind is not an implemented one.
+
+**Leftovers, and what happened to them.** Several settings outlived the features they served
+(`confirmLevel`, `commitSignoff`, `draftModel`, `restoreLastProject`, `lastProjectId`), as did `AppState.layout`.
+A setting that controls nothing is a lie told in a settings page, so they were deleted from the contract and the
+UI rather than left as inert rows; `state.json` gains a version and a one-time migration, and an old file's
+leftover keys are simply ignored. `ToolGate`'s card was given a home: the GitHub section of Settings, which is
+where signing in now lives. Still genuinely unused: `simple-git` in `package.json` and `GET /api/user`.
+
+---
+
+### 2026-12-17 · Workflow outputs vs. the no-push rule — OPEN
+
+**Status: unresolved. Awaiting the owner's decision. Nothing below has been implemented, and the rule in
+CLAUDE.md has not been relaxed.**
+
+The intended example of a workflow ends: take a ticket, change a repo, check it, **push to GitHub and update
+the ticket**. The standing hard rule (CLAUDE.md rule 6, and the 2026-08-18 entry "The agent never commits; the
+human does") says the agent never commits, pushes or switches branches, and that no `push` route exists. A
+workflow that ends in a push contradicts that as written.
+
+The two readings, set out so the choice is informed:
+
+1. **The rule stays, and the push is the human's.** A workflow runs up to the point where there is a change in a
+   working tree and a drafted description, and stops. You review the diff and push from a terminal. "Update the
+   ticket" can still be an `http` step, since that touches no repository. This costs the "one click, all the way"
+   story and keeps the whole safety model (`git diff` as audit log, `git restore` as undo, no worktrees).
+2. **The rule is narrowed for workflow steps.** A `git` step may commit and push, under conditions someone has to
+   define: which branches (never the default branch?), whether a workflow must be explicitly marked as allowed
+   to, whether the human approves each push in the UI, whether force and `reset --hard` stay absent regardless.
+   This buys the full automation and gives up the property that nothing reachable by an agent can publish work.
+   Note the workflow type already declares a `git` step kind with the comment "never a push"; that comment would
+   be changed by this decision.
+
+What is true either way: the Chat agent and any `agent` step keep their current permission modes; and the
+only fast-forward that exists is the self-update of Flight Deck's own install. Until the owner chooses, code and
+docs should not add a push path, and should not describe one as planned.
+
+*Decided by:* the owner. *Would settle it:* a statement of which reading applies, and for reading 2 the
+conditions above.

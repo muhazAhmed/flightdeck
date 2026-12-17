@@ -1,12 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { DEFAULT_SETTINGS } from '../shared/types.ts';
 import { buildArgs } from '../server/agent.ts';
-import { measureAttachments } from '../server/routes/storage.ts';
 
 /**
  * Every setting must actually do something.
@@ -54,8 +50,6 @@ test('defaults are inert: a fresh install changes no CLI behaviour', () => {
   // change how runs behave.
   assert.equal(DEFAULT_SETTINGS.maxTurns, 0);
   assert.equal(DEFAULT_SETTINGS.defaultModel, '');
-  assert.equal(DEFAULT_SETTINGS.draftModel, '');
-  assert.equal(DEFAULT_SETTINGS.commitSignoff, false);
   assert.equal(DEFAULT_SETTINGS.terminalShell, '');
   assert.equal(DEFAULT_SETTINGS.defaultPermissionMode, 'acceptEdits');
 });
@@ -66,10 +60,8 @@ test('every new setting is validated server-side', () => {
     'terminalFontSize',
     'terminalCursorBlink',
     'defaultModel',
-    'draftModel',
     'defaultPermissionMode',
-    'maxTurns',
-    'commitSignoff'
+    'maxTurns'
   ]) {
     assert.ok(source.includes(`patch.${field} !== undefined`), `${field} is not validated`);
   }
@@ -84,69 +76,20 @@ test('the model default collapses to undefined, never an empty string', () => {
   assert.match(source, /model: model\?\.trim\(\) \|\| s\.settings\?\.defaultModel \|\| undefined/);
 });
 
-test('sign-off is applied through git, not by editing the message text', () => {
-  const source = readFileSync('server/routes/git.ts', 'utf8');
-  // `--signoff` uses the identity git will attribute the commit to, so the trailer cannot disagree
-  // with the author line — appending the text ourselves could.
-  assert.match(source, /'--signoff': null/);
-  assert.match(source, /state\.read\(\)\.settings\?\.commitSignoff/);
-});
-
-test('the draft model falls back to the setting only when the request pins nothing', () => {
-  const source = readFileSync('server/routes/commitMessage.ts', 'utf8');
-  assert.match(source, /req\.body\?\.model \|\| state\.read\(\)\.settings\?\.draftModel \|\| undefined/);
-});
-
 test('a new project inherits the configured permission mode', () => {
   const source = readFileSync('server/routes/projects.ts', 'utf8');
   assert.match(source, /s\.settings\?\.defaultPermissionMode \?\? 'acceptEdits'/);
 });
 
-test('purging attachments builds its path server-side', () => {
-  const source = readFileSync('server/routes/storage.ts', 'utf8');
-  // The whole safety of a recursive delete is that the client cannot name the directory. The path comes
-  // from platform.ts, which is the one place allowed to know machine-specific locations.
-  assert.match(source, /attachmentsDir\(\)/);
-  assert.match(source, /from '\.\.\/platform\.js'/);
-  assert.ok(!/req\.(body|query|params)/.test(source), 'the delete path must not come from the client');
-});
-
 test('terminal appearance changes mutate the live instance instead of recreating it', () => {
   const source = readFileSync('client/features/terminal/useTerminal.ts', 'utf8');
-  // Recreating the terminal closes its socket, and the server kills the shell when the socket
-  // closes — so nudging the font size would end a running build.
+  // Recreating the terminal tears down xterm and its socket and discards what is on screen, so nudging the
+  // font size would blank a running build's output.
   assert.match(source, /terminal\.options\.fontSize = appearance\.fontSize/);
   const creation = source.slice(source.indexOf('const initial = appearanceRef.current'));
-  const deps = creation.slice(creation.indexOf('}, [projectId'), creation.indexOf('}, [projectId') + 60);
+  const depsAt = creation.indexOf('}, [shellId');
+  // Without this the slice below is empty and the assertion passes for the wrong reason.
+  assert.ok(depsAt >= 0, 'could not find the creation effect dependency list');
+  const deps = creation.slice(depsAt, depsAt + 60);
   assert.ok(!deps.includes('appearance'), `appearance must not be a dependency of the creation effect: ${deps}`);
-});
-
-/**
- * Attachment accounting, against a temporary tree.
- *
- * The purge route itself is deliberately not called in a test: it deletes a real home directory's
- * attachments, and a test that destroys the developer's own files to prove it works is not a test
- * worth having. The measuring half is where the logic lives, so that is what is exercised.
- */
-test('attachments are counted across the day subdirectories they are stored in', () => {
-  const root = mkdtempSync(join(tmpdir(), 'flightdeck-att-'));
-  try {
-    mkdirSync(join(root, '2026-08-18'));
-    mkdirSync(join(root, '2026-08-19'));
-    writeFileSync(join(root, '2026-08-18', 'a.png'), Buffer.alloc(100));
-    writeFileSync(join(root, '2026-08-19', 'b.txt'), Buffer.alloc(250));
-    writeFileSync(join(root, '2026-08-19', 'c.txt'), Buffer.alloc(1));
-
-    const result = measureAttachments(root);
-    assert.equal(result.count, 3);
-    assert.equal(result.bytes, 351);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('a missing attachments directory reports zero rather than throwing', () => {
-  // A fresh install has never written one, and the Privacy section still has to render.
-  const result = measureAttachments(join(tmpdir(), 'flightdeck-does-not-exist-9e3f'));
-  assert.deepEqual(result, { count: 0, bytes: 0 });
 });

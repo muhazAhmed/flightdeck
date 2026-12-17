@@ -8,7 +8,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { Chat, Project, UiEvent } from '@shared/types';
 import { cliIsAvailable, resolveCli } from './cli.js';
-import { attachmentsDir } from './platform.js';
 import { LineBuffer, coalesceText, translateLine } from './stream.js';
 
 /** How long text deltas are pooled before being written to the client. Long enough to
@@ -65,23 +64,6 @@ export function buildArgs(chat: Chat, resume: boolean, maxTurns = 0, extraArgs: 
     '--permission-mode',
     chat.permissionMode
   ];
-  /*
-   * Attachments live outside every repository, which means outside the session's working directory — and
-   * the CLI refuses tool access there. Without this flag a pasted screenshot produced:
-   *
-   *   "Claude requested permissions to read from ...\.flightdeckttachments\...png,
-   *    but you haven't granted it yet."
-   *
-   * and the run simply could not see the file. There is no approval channel to grant it through (see
-   * API.md — this CLI has no --permission-prompt-tool), so the directory has to be allowed up front.
-   *
-   * Always passed rather than only when the current message carries an attachment: a resumed session can
-   * refer back to a file attached several turns ago, and being told "no" then is just as useless.
-   *
-   * Scope is one directory that Flight Deck owns. It grants nothing over the user's own files.
-   */
-  args.push('--add-dir', attachmentsDir());
-
   // Absent means the CLI's own default; passing an empty string would be an error.
   if (chat.model) args.push('--model', chat.model);
   // A cap of 0 means no cap, so the flag is omitted entirely — `--max-turns 0` would end every run
@@ -90,8 +72,7 @@ export function buildArgs(chat: Chat, resume: boolean, maxTurns = 0, extraArgs: 
   // A session id can only be *claimed* once. After the first turn the same conversation
   // has to be re-entered with --resume, or the CLI rejects the id as already in use.
   args.push(resume ? '--resume' : '--session-id', chat.sessionId);
-  // Last, so a caller's flags cannot be mistaken for the value of one above. Built by server/workflow.ts for a
-  // task: role definitions, the lead prompt and permission rules. Empty for an ordinary chat.
+  // Last, so a caller's flags cannot be mistaken for the value of one above. Empty for an ordinary chat.
   args.push(...extraArgs);
   return args;
 }

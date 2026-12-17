@@ -34,7 +34,7 @@ test('the network is only reached when what we know is stale', () => {
 });
 
 test('the toast fires once per launch and carries an action', () => {
-  assert.match(hook, /announced\.current = true/);
+  assert.match(hook, /announced = true/);
   assert.match(hook, /action: \{ label: 'View'/);
   // The action has to land somewhere that explains itself, which is the Updates section.
   assert.match(shell, /useUpdateCheck\([\s\S]{0,80}setView\('settings'\)/);
