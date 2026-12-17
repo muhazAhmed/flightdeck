@@ -173,7 +173,7 @@ Flight Deck's own install directory (`appRoot()`), and `@` cannot appear in a ge
 `GET /api/workflows` -> `WorkflowSummary[]` (`{id, name, description, stepCount, trigger, updatedAt}`, newest edit first)
 `GET /api/workflows/:id` -> `Workflow`
 `POST /api/workflows` `{name, description?}` -> `Workflow`
-`PATCH /api/workflows/:id` `{name?, description?, trigger?, steps?, edges?}` -> `Workflow`
+`PATCH /api/workflows/:id` `{name?, description?, trigger?, steps?, edges?, allowPush?}` -> `Workflow`
 `DELETE /api/workflows/:id` -> `{ok: true}`
 
 Types are in `shared/workflows.ts`. Name is required, at most 80 characters; description at most 300. A new
@@ -216,6 +216,49 @@ step with an empty prompt is storable, and the editor shows it as a warning inst
 
 A trigger may carry an optional `name` (at most `WORKFLOW_LIMITS.stepName` characters); the canvas shows it on
 the trigger node.
+
+**`allowPush`** is a boolean on the workflow itself, not on the graph, and `PATCH` takes it on its own:
+`{ "allowPush": true }`. Anything that is not a boolean is a 400 with the message "allowPush is true or false."
+and no `code`. It is absent (off) on a new workflow. The runner copies it when a run starts, so a `PATCH` during a
+run does not change that run. It gates the write operations of the `git` step, below.
+
+**`agent` and `git` steps, project.** `config.projectId` on either kind may be a template
+(`{{ steps.triage.output }}`), filled in when the step runs and matched against the stored projects by id and then
+by name. It is never joined into a path, so a template can only select a project already imported. A value that
+matches nothing, or a name that two projects share, fails the step with a message saying so. The graph check on
+`PATCH` checks a config for size and shape, not for whether its project exists.
+
+**`GitStepConfig`**: `{projectId?, operation?, message?, branch?}`. `operation` defaults to `status`.
+
+| `operation` | Runs | Needs `allowPush` | Uses |
+|---|---|---|---|
+| `status` | `git status --porcelain` | no | |
+| `diff` | `git diff` | no | |
+| `stage-all` | `git add --all`, then reports `status --porcelain` | no | |
+| `branch` | `git switch -C <branch>` (creates it from HEAD, or resets it to HEAD if it exists) | yes | `branch`, required |
+| `commit` | `git commit -m <message>` | yes | `message`, required |
+| `push` | `git push --set-upstream origin <branch>` | yes | `branch`, else `HEAD` |
+| `open-pr` | `gh pr create --title <title> --body <body>` | yes | `message`, required: the title is the text before the first blank line, the body is the rest (the title again if there is none). `branch` is passed as `--base`; absent, the repository's default branch. |
+
+`message` (at most `WORKFLOW_LIMITS.message`, 2000 characters) and `branch` (at most `WORKFLOW_LIMITS.branch`, 200)
+are templates, like every other step text. `PATCH` refuses, with `BAD_GRAPH`, a git step whose `operation` is not
+one of the seven or whose `message` or `branch` is over its limit; a missing `message` or `branch` is storable and
+fails the step when it runs. Every operation is an argv array run in the resolved project's folder.
+There is no force-push, no `reset --hard` and no rewrite of history, whether the workflow is armed or not.
+
+A write operation on a workflow without `allowPush` fails the *step* (the run is `failed`), not the request, with
+`error.code` `PUSH_NOT_ALLOWED` on the run step and a `detail` saying where the switch is. Two outcomes that look like
+failures are reported as success: `commit` with nothing to commit ("Nothing to commit — the working tree is clean.")
+and `open-pr` when a pull request already exists for the branch (the output carries its URL). Any other git or `gh`
+failure is a failed step with git's own stderr as `detail`.
+
+**`AgentStepConfig.continueProjectChat`** (boolean, off by default). Off, the step runs in a throwaway session and
+writes nothing to `state.chats`. On, it uses one chat per project with the id `workflow:<projectId>`, titled
+"<project name> · workflows", created on first use. The first turn claims the chat's session id with `--session-id`
+and every later one passes `--resume`, so the conversation carries across runs and across workflows pointed at the
+same project. Because it is a real chat, `GET /api/chats?projectId=<projectId>` lists it and the chat routes below
+work on it; the Chat page itself only lists `@flightdeck`, so it does not show there. It grows without bound; nothing
+trims it.
 
 ### Runs
 

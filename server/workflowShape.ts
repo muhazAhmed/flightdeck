@@ -19,6 +19,7 @@ import {
   type ScheduleTriggerConfig,
   type WebhookTriggerConfig,
   type BranchOutput,
+  type GitOperation,
   type StepKind,
   type TriggerKind,
   type WorkflowEdge,
@@ -28,6 +29,7 @@ import {
 import { parseCron } from '@shared/cron';
 
 const STEP_KINDS: StepKind[] = ['agent', 'http', 'git', 'branch', 'note'];
+const GIT_OPERATIONS: GitOperation[] = ['status', 'diff', 'stage-all', 'branch', 'commit', 'push', 'open-pr'];
 const TRIGGER_KINDS: TriggerKind[] = ['manual', 'webhook', 'schedule'];
 
 /**
@@ -113,10 +115,24 @@ export function stepsProblem(value: unknown): string | null {
     if (!isObject(step.config)) return `Step "${step.name}" needs a config object.`;
     if (JSON.stringify(step.config).length > CONFIG_BYTES) return `Step "${step.name}" carries too much config.`;
     // Retries make the runner loop, so the bound is enforced here and not only in the editor.
-    const retries = (step.config as { retries?: unknown }).retries;
+    const config = step.config as { retries?: unknown; operation?: unknown; message?: unknown; branch?: unknown };
+    const retries = config.retries;
     if (retries !== undefined) {
       if (typeof retries !== 'number' || !Number.isInteger(retries) || retries < 0 || retries > WORKFLOW_LIMITS.retries) {
         return `Step "${step.name}" asks for a number of retries between 0 and ${WORKFLOW_LIMITS.retries}.`;
+      }
+    }
+    if (step.kind === 'git') {
+      // The operation decides whether this step can write to a repository, so an unknown one is
+      // refused here rather than quietly falling back to `status` in the runner.
+      if (config.operation !== undefined && !GIT_OPERATIONS.includes(config.operation as GitOperation)) {
+        return `Step "${step.name}" asks for a git operation this server does not have: ${String(config.operation)}.`;
+      }
+      if (typeof config.message === 'string' && config.message.length > WORKFLOW_LIMITS.message) {
+        return `Step "${step.name}" has a message over ${WORKFLOW_LIMITS.message} characters.`;
+      }
+      if (typeof config.branch === 'string' && config.branch.length > WORKFLOW_LIMITS.branch) {
+        return `Step "${step.name}" has a branch name over ${WORKFLOW_LIMITS.branch} characters.`;
       }
     }
   }

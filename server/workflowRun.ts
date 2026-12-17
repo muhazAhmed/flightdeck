@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Chat, UiEvent } from '@shared/types';
+import type { Chat, Project, UiEvent } from '@shared/types';
 import {
   RUN_LIMITS,
   RUN_VERSION,
@@ -25,8 +25,10 @@ import {
   type RunStepStatus,
   type RunSummary
 } from '@shared/runs.js';
+import { gitOperationWrites } from '@shared/workflows';
 import type {
   AgentStepConfig,
+  GitOperation,
   GitStepConfig,
   HttpStepConfig,
   TriggerKind,
@@ -34,7 +36,7 @@ import type {
   WorkflowStep
 } from '@shared/workflows';
 import * as agent from './agent.js';
-import { runGit } from './git-exec.js';
+import { messageOf, runGh, runGit } from './git-exec.js';
 import { stateDir } from './platform.js';
 import * as state from './state.js';
 import {
@@ -58,6 +60,12 @@ interface Live {
   listeners: Set<(event: RunEvent) => void>;
   /** Set while an agent step is in flight, so stopping can kill the process it is waiting on. */
   agentKey: string | null;
+  /**
+   * Whether this run's git steps may write. Snapshotted from the workflow when the run starts, not
+   * read from disk per step: a run executes under the permission it was armed with, and editing the
+   * switch mid-run cannot widen what is already going.
+   */
+  allowPush: boolean;
   stopping: boolean;
 }
 
@@ -288,6 +296,7 @@ export function startRun(
     trigger: delivery?.payload,
     listeners: new Set(),
     agentKey: null,
+    allowPush: workflow.allowPush === true,
     stopping: false
   };
   live.set(run.id, entry);
@@ -473,7 +482,7 @@ async function runStep(
     case 'branch':
       return runBranch(step.config, context);
     case 'git':
-      return runGitStep(step.config);
+      return runGitStep(step.config, context, entry);
     case 'http':
       return runHttpStep(step.config, context, entry);
     case 'agent':
@@ -494,36 +503,189 @@ function runBranch(config: Parameters<typeof evaluateBranch>[0], context: RunCon
   };
 }
 
-async function runGitStep(config: GitStepConfig): Promise<StepOutcome> {
-  const project = config.projectId ? state.resolveProject(config.projectId) : null;
-  if (!project) {
+/**
+ * Which project a step runs in.
+ *
+ * The configured id goes through the template filler first, so a triage step can choose the
+ * repository. What comes out is matched against the stored project list; a path is never built from
+ * it (rule 5), so the worst a bad template can do is fail the step.
+ */
+function stepProject(
+  projectId: string | undefined,
+  context: RunContext
+): { project: Project } | { problem: string } {
+  const ref = fillTemplate(projectId, context).trim();
+  if (!ref) return { problem: 'This step has no project.' };
+  return state.resolveProjectRef(ref);
+}
+
+async function runGitStep(config: GitStepConfig, context: RunContext, entry: Live): Promise<StepOutcome> {
+  const found = stepProject(config.projectId, context);
+  if ('problem' in found) return { status: 'failed', output: '', error: { message: found.problem } };
+  const project = found.project;
+  const operation = config.operation ?? 'status';
+
+  // The gate. Everything that writes stops here unless the workflow was armed before it started.
+  if (gitOperationWrites(operation) && !entry.allowPush) {
     return {
       status: 'failed',
       output: '',
-      error: { message: 'This step has no project, or the project no longer exists.' }
+      error: {
+        message: `This workflow is not allowed to ${operation === 'open-pr' ? 'open pull requests' : `git ${operation}`}.`,
+        detail:
+          'Writing to a repository is off until you turn it on for this workflow: open it, select the trigger, and switch on "Let this workflow push". It is off by default and per workflow on purpose.',
+        code: 'PUSH_NOT_ALLOWED'
+      }
     };
   }
+
+  const message = fillTemplate(config.message, context).trim();
+  const branch = fillTemplate(config.branch, context).trim();
+
+  if (operation === 'open-pr') return openPullRequest(project, message, branch);
+
   // The path comes from the stored project, never from the request: rule 5.
-  const operation = config.operation ?? 'status';
-  const args =
-    operation === 'diff' ? ['diff'] : operation === 'stage-all' ? ['add', '--all'] : ['status', '--porcelain'];
-  const result = await runGit(project.path, args);
+  const args = gitArgs(operation, message, branch);
+  if ('problem' in args) return { status: 'failed', output: '', error: { message: args.problem } };
+
+  const result = await runGit(project.path, args.argv);
   if (!result.ok) {
+    // `git commit` exits non-zero when there was nothing to commit, which is an outcome and not a
+    // failure: a run that found no changes should carry on and say so.
+    const nothing = operation === 'commit' && /nothing to commit|no changes added/i.test(messageOf(result));
+    if (nothing) return { status: 'succeeded', output: 'Nothing to commit — the working tree is clean.' };
     return {
       status: 'failed',
       output: result.stdout,
       error: {
-        message: `git ${args[0]} failed in ${project.name}.`,
-        detail: result.stderr.trim() || undefined,
+        message: `git ${args.argv[0]} failed in ${project.name}.`,
+        detail: messageOf(result) || undefined,
         code: result.code === null ? undefined : String(result.code)
       }
     };
   }
+
   if (operation === 'stage-all') {
     const after = await runGit(project.path, ['status', '--porcelain']);
     return { status: 'succeeded', output: after.stdout.trim() || 'Nothing to stage.' };
   }
-  return { status: 'succeeded', output: result.stdout.trim() || `Nothing from git ${operation}.` };
+  return {
+    status: 'succeeded',
+    output: result.stdout.trim() || messageOf(result) || `Nothing from git ${operation}.`
+  };
+}
+
+/**
+ * The one chat a project's workflow steps share, created on first use.
+ *
+ * One per project rather than one per step, deliberately: the context worth keeping is about the
+ * repository — how its migrations run, how its front end deploys — not about which node in which
+ * graph asked. Two workflows pointed at one project therefore share a conversation, which is the
+ * point and also the cost.
+ *
+ * It is a real entry in `state.chats`, so `GET /api/chats?projectId=<id>` returns it and its
+ * transcript is on disk like any other. The Chat page does NOT show it — that page lists only the
+ * reserved `@flightdeck` project — so a conversation an agent is accumulating unattended is readable
+ * but not yet browsable. Worth closing: it is exactly the conversation you would want to look at.
+ */
+function workflowChatFor(project: Project, config: AgentStepConfig): Chat {
+  const id = `workflow:${project.id}`;
+  return state.update((current) => {
+    const existing = current.chats.find((chat) => chat.id === id);
+    if (existing) return existing;
+    const chat: Chat = {
+      id,
+      projectId: project.id,
+      parentChatId: null,
+      title: `${project.name} · workflows`,
+      sessionId: randomUUID(),
+      permissionMode: config.permissionMode ?? project.defaultPermissionMode,
+      model: config.model?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+      lastMessageAt: null
+    };
+    current.chats.push(chat);
+    return chat;
+  });
+}
+
+/** Record that the standing chat has had a turn, so the next one resumes rather than re-claims. */
+function markChatUsed(chatId: string): void {
+  state.update((current) => {
+    const chat = current.chats.find((entry) => entry.id === chatId);
+    if (chat) chat.lastMessageAt = new Date().toISOString();
+  });
+}
+
+/** The argv for one operation. Always an array — never a command string (rule 9). */
+function gitArgs(
+  operation: GitOperation,
+  message: string,
+  branch: string
+): { argv: string[] } | { problem: string } {
+  switch (operation) {
+    case 'diff':
+      return { argv: ['diff'] };
+    case 'stage-all':
+      return { argv: ['add', '--all'] };
+    case 'branch':
+      if (!branch) return { problem: 'This step has no branch name.' };
+      // -B rather than -b: a re-run of the same workflow should land on the same branch rather
+      // than fail because last night's run already made it.
+      return { argv: ['switch', '-C', branch] };
+    case 'commit':
+      if (!message) return { problem: 'This step has no commit message.' };
+      // Staging is a separate step on purpose, so what gets committed is something you drew.
+      return { argv: ['commit', '-m', message] };
+    case 'push': {
+      // --set-upstream so a branch made by the `branch` step pushes without further ceremony.
+      // No --force, and no --force-with-lease: see the comment on GitOperation.
+      const argv = ['push', '--set-upstream', 'origin'];
+      return { argv: branch ? [...argv, branch] : [...argv, 'HEAD'] };
+    }
+    case 'open-pr':
+    case 'status':
+    default:
+      return { argv: ['status', '--porcelain'] };
+  }
+}
+
+/**
+ * Open a pull request through `gh`, which already holds the credentials Flight Deck refuses to.
+ *
+ * The title is the message's first line and the body is whatever follows the first blank line, so
+ * one templated field covers both without a second box in the inspector.
+ */
+async function openPullRequest(project: Project, message: string, base: string): Promise<StepOutcome> {
+  if (!message) return { status: 'failed', output: '', error: { message: 'This step has no pull request title.' } };
+  const [first, ...rest] = message.split(/\n\s*\n/);
+  const title = (first ?? message).trim();
+  const body = rest.join('\n\n').trim();
+
+  const argv = ['pr', 'create', '--title', title, '--body', body || title];
+  if (base) argv.push('--base', base);
+
+  const result = await runGh(project.path, argv);
+  if (!result.ok) {
+    // An existing PR for this branch is not a failure: the run already did its job last time.
+    if (/already exists/i.test(messageOf(result))) {
+      const existing = await runGh(project.path, ['pr', 'view', '--json', 'url', '--jq', '.url']);
+      return {
+        status: 'succeeded',
+        output: `A pull request is already open for this branch.\n${existing.stdout.trim()}`
+      };
+    }
+    return {
+      status: 'failed',
+      output: result.stdout,
+      error: {
+        message: `gh pr create failed in ${project.name}.`,
+        detail: messageOf(result) || undefined,
+        code: result.code === null ? undefined : String(result.code)
+      }
+    };
+  }
+  return { status: 'succeeded', output: result.stdout.trim() || 'Pull request opened.' };
 }
 
 async function runHttpStep(config: HttpStepConfig, context: RunContext, entry: Live): Promise<StepOutcome> {
@@ -597,33 +759,40 @@ async function runAgentStep(
   entry: Live,
   record: RunStep
 ): Promise<StepOutcome> {
-  const project = config.projectId ? state.resolveProject(config.projectId) : null;
-  if (!project) {
-    return {
-      status: 'failed',
-      output: '',
-      error: { message: 'This step has no project, or the project no longer exists.' }
-    };
-  }
+  const found = stepProject(config.projectId, context);
+  if ('problem' in found) return { status: 'failed', output: '', error: { message: found.problem } };
+  const project = found.project;
+
   const prompt = fillTemplate(config.prompt, context).trim();
   if (!prompt) return { status: 'failed', output: '', error: { message: 'This step has no prompt.' } };
 
   /**
-   * A synthetic chat, not a stored one. `agent.send` needs a session id, a model and a permission
-   * mode, which is all this is — the run is not a conversation, and writing it into `state.chats`
-   * would fill the user's chat list with entries nobody started.
+   * Either the project's standing workflow chat, or a synthetic one-off.
+   *
+   * The one-off is the old behaviour and still the default: `agent.send` needs a session id, a
+   * model and a permission mode, and that is all it is — nothing is written to `state.chats`,
+   * because a run is not a conversation and the chat list should not fill with entries nobody
+   * started. Continuing the project's chat is opt-in per step, and the opposite trade: it IS a
+   * conversation, it persists, and what the agent learned last time is still there.
    */
-  const chat: Chat = {
-    id: `run:${entry.run.id}:${record.stepId}`,
-    projectId: project.id,
-    parentChatId: null,
-    title: `${entry.run.workflowName} · ${stepName}`,
-    sessionId: randomUUID(),
-    permissionMode: config.permissionMode ?? project.defaultPermissionMode,
-    model: config.model?.trim() || undefined,
-    createdAt: new Date().toISOString(),
-    lastMessageAt: null
-  };
+  const continuing = config.continueProjectChat === true;
+  const chat = continuing
+    ? workflowChatFor(project, config)
+    : ({
+        id: `run:${entry.run.id}:${record.stepId}`,
+        projectId: project.id,
+        parentChatId: null,
+        title: `${entry.run.workflowName} · ${stepName}`,
+        sessionId: randomUUID(),
+        permissionMode: config.permissionMode ?? project.defaultPermissionMode,
+        model: config.model?.trim() || undefined,
+        createdAt: new Date().toISOString(),
+        lastMessageAt: null
+      } satisfies Chat);
+
+  // A session id can only be claimed once: the first turn claims it, every turn after re-enters
+  // with --resume. `lastMessageAt` is the record of whether that has happened.
+  const resume = continuing && chat.lastMessageAt !== null;
 
   let output = '';
   let pending = '';
@@ -637,7 +806,7 @@ async function runAgentStep(
 
   entry.agentKey = chat.id;
   try {
-    await agent.send(project, chat, prompt, false, (event: UiEvent) => {
+    await agent.send(project, chat, prompt, resume, (event: UiEvent) => {
       if (event.type === 'text') {
         output += event.delta;
         pending += event.delta;
@@ -658,6 +827,9 @@ async function runAgentStep(
     clearInterval(timer);
     flush();
     entry.agentKey = null;
+    // Claimed now, whatever happened: the CLI refuses a session id it has already seen, so a failed
+    // first turn still has to be resumed rather than started again.
+    if (continuing) markChatUsed(chat.id);
   }
 
   if (error) return { status: 'failed', output, error };

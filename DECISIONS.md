@@ -950,10 +950,10 @@ where signing in now lives. Still genuinely unused: `simple-git` in `package.jso
 
 ---
 
-### 2026-12-17 · Workflow outputs vs. the no-push rule — OPEN
+### 2026-12-17 · Workflow outputs vs. the no-push rule — RESOLVED, reading 2
 
-**Status: unresolved. Awaiting the owner's decision. Nothing below has been implemented, and the rule in
-CLAUDE.md has not been relaxed.**
+**Status: decided by the owner, same day. Reading 2 applies, with the conditions set out at the bottom of this
+entry. CLAUDE.md rule 6 has been rewritten to match, and the code is in.**
 
 The intended example of a workflow ends: take a ticket, change a repo, check it, **push to GitHub and update
 the ticket**. The standing hard rule (CLAUDE.md rule 6, and the 2026-08-18 entry "The agent never commits; the
@@ -974,11 +974,67 @@ The two readings, set out so the choice is informed:
    be changed by this decision.
 
 What is true either way: the Chat agent and any `agent` step keep their current permission modes; and the
-only fast-forward that exists is the self-update of Flight Deck's own install. Until the owner chooses, code and
-docs should not add a push path, and should not describe one as planned.
+only fast-forward outside this is the self-update of Flight Deck's own install.
 
-*Decided by:* the owner. *Would settle it:* a statement of which reading applies, and for reading 2 the
-conditions above.
+**The decision, and the conditions it came with.**
+
+The owner chose reading 2, in these words: *"you can add a trigger in the flow asking this option... before the
+flow starts, i'll set yes or no, based on that can push to main and merge migration n all"*. So:
+
+- **A switch, set before the run, per workflow.** `Workflow.allowPush`, off unless turned on, in the trigger
+  inspector. It is **persisted rather than asked at start time**, and that is the whole reason it works: a
+  schedule trigger fires with nobody at the keyboard, so a prompt would mean the unattended case — the case
+  this exists for — could never finish.
+- **Snapshotted when the run starts** (`Live.allowPush`), not read per step. A run executes under the
+  permission it was armed with, so editing the switch mid-run cannot widen what is already going.
+- **Main is allowed.** The owner asked for it explicitly. Not restricted to non-default branches, and merges
+  are in scope.
+- **Four operations, no more:** `branch` (`switch -C`), `commit`, `push --set-upstream` and `open-pr` through
+  `gh`. Staging stays its own step, so what gets committed is something you drew.
+- **Force-push, `reset --hard` and every other history rewrite stay absent**, armed or not. This was not asked
+  for, and it is the line the decision does not cross: arming a workflow lets it publish work, never destroy
+  work that cannot be got back. `test/gitWrites.test.ts` is there so the line cannot move by accident.
+
+**What this gives up**, stated plainly because reading 1 listed it as the cost: it is no longer true that
+nothing reachable by an agent can publish work. An armed workflow can push to main at 3am. What is left in its
+place is the run log, `git log`, and the fact that arming is a deliberate per-workflow act rather than a
+global setting.
+
+*Decided by:* the owner, 2026-12-17.
+
+---
+
+### 2026-12-17 · A step's project may be a template, and a step may keep a conversation
+
+**Decision.** Two changes to the `agent` step, both opt-in, both made for the same workflow that settled the
+push question: an unattended run that picks up whatever ticket is assigned to you and works it in whichever
+repository it belongs to.
+
+**`projectId` may be a template.** It used to be a literal id chosen on the canvas, which meant the repository
+was fixed when you drew the graph. A ticket decides the repository, so the alternative was a condition per
+project fanning out to a near-identical agent step each — a graph that grows a branch every time a repo is
+added. Now the field goes through the same template filler as the prompt, and what it resolves to is matched
+by `state.resolveProjectRef` against the stored project list: exact id, then name, then id case-insensitively.
+
+Rule 5 is untouched and this is the part worth being precise about: **the path still comes from the stored
+project**. A template selects one of the projects already in `state.json` or it fails the step. It cannot name
+a folder that is not on that list. An ambiguous name — two projects called the same thing — also fails, rather
+than picking one, because guessing which repository to write to is exactly the thing that must not happen now
+that a workflow can push.
+
+**`continueProjectChat` keeps one chat per project.** The runner's comment used to say a synthetic chat was
+right because "the run is not a conversation", and for a one-shot workflow it is. For this one it is wrong:
+what the agent works out about a repository — how its migrations run, what its front end deploys to — is worth
+more than the ticket that prompted it, and throwing it away every run means re-teaching it every run. Armed,
+the step reuses `workflow:<projectId>`, claims the session id on the first turn and `--resume`s every turn
+after.
+
+**Costs, accepted.** The conversation grows without bound and nothing prunes it. Every step pointed at a
+project shares one chat, so two workflows interleave in it. The chat is a real entry in `state.chats` and
+`GET /api/chats?projectId=<id>` returns it, but the Chat page lists only the reserved `@flightdeck` project,
+so there is no way to browse it in the UI — a gap, not a decision, and worth closing, because a conversation
+an agent is accumulating unattended is exactly the one you want to read. Off by default, so none of this
+happens to anyone who did not ask for it.
 
 ---
 

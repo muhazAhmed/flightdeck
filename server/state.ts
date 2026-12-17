@@ -129,6 +129,40 @@ export function resolveProject(id: string): Project | undefined {
   return findProject(id);
 }
 
+/**
+ * Resolve what a workflow step's `projectId` turned into, which may have come from a template and
+ * so may be a project's NAME rather than its id.
+ *
+ * Tried in order: the exact id, then a case-insensitive name match, then a case-insensitive id
+ * match. Nothing is ever joined into a path — this only ever picks one of the projects already in
+ * `state.json`, so a template cannot reach a directory you have not imported (rule 5). An
+ * ambiguous name (two projects called the same thing) resolves to neither, because guessing which
+ * repository to write to is the one thing this must not do.
+ */
+export function resolveProjectRef(ref: string): { project: Project } | { problem: string } {
+  const needle = ref.trim();
+  if (!needle) return { problem: 'This step has no project.' };
+
+  const exact = resolveProject(needle);
+  if (exact) return { project: exact };
+
+  const lower = needle.toLowerCase();
+  const projects = read().projects;
+  const named = projects.filter((p) => p.name.toLowerCase() === lower);
+  if (named.length > 1) {
+    return { problem: `More than one project is called "${needle}". Use its id instead, or rename one.` };
+  }
+  if (named[0]) return { project: named[0] };
+
+  const byId = projects.filter((p) => p.id.toLowerCase() === lower);
+  if (byId[0]) return { project: byId[0] };
+
+  const known = projects.map((p) => p.name).join(', ');
+  return {
+    problem: `No project matches "${needle}". Imported projects are: ${known || 'none yet'}.`
+  };
+}
+
 export function findChat(id: string): Chat | undefined {
   return read().chats.find((c) => c.id === id);
 }

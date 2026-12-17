@@ -30,6 +30,9 @@ export interface InspectorProps {
   onRenameStep: (id: string, name: string) => void;
   onConfigChange: (id: string, patch: Record<string, unknown>) => void;
   onTriggerChange: (patch: Partial<WorkflowTrigger>) => void;
+  /** Whether this workflow's git steps may write. Shown on the trigger, warned about on the step. */
+  allowPush: boolean;
+  onAllowPushChange: (allow: boolean) => void;
   onDelete: () => void;
   onClose: () => void;
 }
@@ -52,16 +55,72 @@ const COMPARATORS: { value: Comparator; label: string; phrase: string }[] = [
   { value: 'is-not-empty', label: 'is not empty', phrase: 'is not empty' }
 ];
 
-const GIT_OPERATIONS: { value: GitOperation; label: string }[] = [
+/** `writes` is the gate: these are the four that need the workflow armed before they will run. */
+const GIT_OPERATIONS: { value: GitOperation; label: string; writes?: true; needs?: 'message' | 'branch' }[] = [
   { value: 'status', label: 'Status' },
   { value: 'diff', label: 'Diff' },
-  { value: 'stage-all', label: 'Stage everything' }
+  { value: 'stage-all', label: 'Stage everything' },
+  { value: 'branch', label: 'Switch to a branch', writes: true, needs: 'branch' },
+  { value: 'commit', label: 'Commit what is staged', writes: true, needs: 'message' },
+  { value: 'push', label: 'Push to origin', writes: true },
+  { value: 'open-pr', label: 'Open a pull request', writes: true, needs: 'message' }
 ];
+
+/** The value the project field takes when the project is decided at run time, not here. */
+const TEMPLATED = '@template';
 
 const TRIGGER_LABELS: Record<TriggerKind, string> = { manual: 'Manual', webhook: 'Webhook', schedule: 'Schedule' };
 
 function projectOptions(projects: Project[]) {
-  return [{ value: '', label: 'Choose a project' }, ...projects.map((p) => ({ value: p.id, label: p.name }))];
+  return [
+    { value: '', label: 'Choose a project' },
+    ...projects.map((p) => ({ value: p.id, label: p.name })),
+    { value: TEMPLATED, label: 'Chosen while it runs…' }
+  ];
+}
+
+/**
+ * Which project a step runs in: one you pick now, or one a template picks while it runs.
+ *
+ * The template case is what lets a triage step choose the repository, so one agent step can serve
+ * every project instead of one branch per repo. What it resolves to is matched against the projects
+ * you have imported, by id and then by name — it cannot name a folder that is not on that list, so
+ * a template can still only reach somewhere you have already said is a project.
+ */
+function ProjectField({
+  value,
+  projects,
+  onChange
+}: {
+  value: string;
+  projects: Project[];
+  onChange: (value: string) => void;
+}) {
+  // Anything that is not a known id is already a template; the field opens in whichever mode the
+  // stored value is actually in rather than keeping a second flag in sync with it.
+  const known = value === '' || projects.some((p) => p.id === value);
+
+  return (
+    <>
+      <SelectField
+        label="Project"
+        value={known ? value : TEMPLATED}
+        options={projectOptions(projects)}
+        onChange={(v) => onChange(v === TEMPLATED ? '{{ steps.triage.output }}' : v)}
+      />
+      {known ? null : (
+        <TextField
+          label="Project from"
+          value={value}
+          mono
+          maxLength={WORKFLOW_LIMITS.url}
+          placeholder="{{ steps.triage.output }}"
+          hint="Resolved when the step runs, then matched against your projects by id or by name. A value matching none of them fails the step rather than guessing."
+          onChange={onChange}
+        />
+      )}
+    </>
+  );
 }
 
 export function Inspector(props: InspectorProps) {
@@ -76,7 +135,14 @@ export function Inspector(props: InspectorProps) {
   if (selection.kind === 'trigger') {
     title = 'Trigger';
     deletable = false;
-    body = <TriggerForm trigger={graph.trigger} onChange={props.onTriggerChange} />;
+    body = (
+      <TriggerForm
+        trigger={graph.trigger}
+        allowPush={props.allowPush}
+        onChange={props.onTriggerChange}
+        onAllowPushChange={props.onAllowPushChange}
+      />
+    );
   } else if (selection.kind === 'edge') {
     title = 'Connection';
     deleteLabel = 'Delete connection';
@@ -89,6 +155,7 @@ export function Inspector(props: InspectorProps) {
       <StepForm
         step={step}
         projects={props.projects}
+        allowPush={props.allowPush}
         warnings={props.warnings.filter((w) => w.stepId === step.id)}
         onRename={props.onRenameStep}
         onConfigChange={props.onConfigChange}
@@ -129,12 +196,14 @@ export function Inspector(props: InspectorProps) {
 function StepForm({
   step,
   projects,
+  allowPush,
   warnings,
   onRename,
   onConfigChange
 }: {
   step: WorkflowStep;
   projects: Project[];
+  allowPush: boolean;
   warnings: GraphWarning[];
   onRename: (id: string, name: string) => void;
   onConfigChange: (id: string, patch: Record<string, unknown>) => void;
@@ -146,7 +215,7 @@ function StepForm({
       <TextField label="Name" value={step.name} maxLength={WORKFLOW_LIMITS.stepName} onChange={(v) => onRename(step.id, v)} />
       {step.kind === 'agent' ? <AgentForm config={step.config} projects={projects} set={set} /> : null}
       {step.kind === 'http' ? <HttpForm config={step.config} set={set} /> : null}
-      {step.kind === 'git' ? <GitForm config={step.config} projects={projects} set={set} /> : null}
+      {step.kind === 'git' ? <GitForm config={step.config} projects={projects} allowPush={allowPush} set={set} /> : null}
       {step.kind === 'branch' ? <BranchForm name={step.name} config={step.config} set={set} /> : null}
       {step.kind === 'note' ? (
         <TextArea label="Note" value={step.config.text ?? ''} maxLength={WORKFLOW_LIMITS.text} onChange={(v) => set({ text: v })} />
@@ -179,7 +248,7 @@ function AgentForm({
   const meaning = PERMISSION_OPTIONS.find((o) => o.value === mode)?.meaning;
   return (
     <>
-      <SelectField label="Project" value={config.projectId ?? ''} options={projectOptions(projects)} onChange={(v) => set({ projectId: v })} />
+      <ProjectField value={config.projectId ?? ''} projects={projects} onChange={(v) => set({ projectId: v })} />
       <TextArea
         label="Prompt"
         value={config.prompt ?? ''}
@@ -202,6 +271,20 @@ function AgentForm({
         hint={meaning ?? "Uses the permission mode set on the project."}
         // Empty must clear the field rather than store an invalid mode.
         onChange={(v) => set({ permissionMode: v === '' ? undefined : v })}
+      />
+      <SelectField
+        label="Session"
+        value={config.continueProjectChat === true ? 'project' : 'fresh'}
+        options={[
+          { value: 'fresh', label: 'A fresh session each run' },
+          { value: 'project', label: "Continue the project's chat" }
+        ]}
+        hint={
+          config.continueProjectChat === true
+            ? "One chat per project, kept between runs. What it learned about this repository last time — how its migrations run, how its front end deploys — is still there. It grows without bound, and every step pointed at this project shares it. The Chat page does not list it yet."
+            : 'Nothing is remembered between runs, and nothing is added to your chat list. The prompt has to carry everything the session needs to know.'
+        }
+        onChange={(v) => set({ continueProjectChat: v === 'project' })}
       />
       <RetryField value={config.retries ?? 0} set={set} what="A session that failed is started again from the prompt, not resumed." />
     </>
@@ -291,17 +374,68 @@ function HttpForm({ config, set }: { config: Extract<WorkflowStep, { kind: 'http
 function GitForm({
   config,
   projects,
+  allowPush,
   set
 }: {
   config: Extract<WorkflowStep, { kind: 'git' }>['config'];
   projects: Project[];
+  allowPush: boolean;
   set: SetConfig;
 }) {
+  const operation = config.operation ?? 'status';
+  const spec = GIT_OPERATIONS.find((o) => o.value === operation);
+  const writes = spec?.writes === true;
+  const isPr = operation === 'open-pr';
+
   return (
     <>
-      <SelectField label="Project" value={config.projectId ?? ''} options={projectOptions(projects)} onChange={(v) => set({ projectId: v })} />
-      <SelectField label="Operation" value={config.operation ?? 'status'} options={GIT_OPERATIONS} onChange={(v) => set({ operation: v })} />
-      <Note>There is no commit or push here. The human reviews the diff and commits; the agent never does.</Note>
+      <ProjectField value={config.projectId ?? ''} projects={projects} onChange={(v) => set({ projectId: v })} />
+      <SelectField label="Operation" value={operation} options={GIT_OPERATIONS} onChange={(v) => set({ operation: v })} />
+
+      {/* Said at the step, not only at the trigger: this is where you find out, and a run that
+          failed on a switch two panels away is a run you have to go hunting through. */}
+      {writes && !allowPush ? (
+        <p className="rounded-control border border-warn/40 bg-fill-warn px-3 py-2 text-[12.5px] leading-snug text-text-primary">
+          This writes to the repository, and this workflow is not allowed to. Select the trigger and switch on{' '}
+          <strong className="font-medium">Let this workflow push</strong>, or the step will fail.
+        </p>
+      ) : null}
+
+      {spec?.needs === 'message' ? (
+        <TextArea
+          label={isPr ? 'Title and body' : 'Commit message'}
+          value={config.message ?? ''}
+          maxLength={WORKFLOW_LIMITS.message}
+          minRows={isPr ? 4 : 2}
+          placeholder={isPr ? 'Fix login redirect\n\nCloses {{ trigger.body.key }}.' : 'Fix login redirect ({{ trigger.body.key }})'}
+          hint={isPr ? 'The first line is the title; anything after a blank line is the body.' : undefined}
+          onChange={(v) => set({ message: v })}
+        />
+      ) : null}
+
+      {spec?.needs === 'branch' || operation === 'push' || isPr ? (
+        <TextField
+          label={isPr ? 'Base branch' : operation === 'push' ? 'Branch' : 'Branch name'}
+          value={config.branch ?? ''}
+          mono
+          maxLength={WORKFLOW_LIMITS.branch}
+          placeholder={isPr ? 'main' : 'task/{{ trigger.body.key }}'}
+          hint={
+            isPr
+              ? 'Left empty, the pull request opens against the repository default branch.'
+              : operation === 'push'
+                ? 'Left empty, whatever is checked out is pushed.'
+                : 'Created if it does not exist, switched to if it does, so a second run lands on the same branch.'
+          }
+          onChange={(v) => set({ branch: v })}
+        />
+      ) : null}
+
+      <Note>
+        Staging is its own step, so what gets committed is something you drew rather than something this
+        guessed. Force-push and <code className="font-mono">reset --hard</code> are not here and will not be:
+        arming a workflow lets it publish work, not destroy work you cannot get back.
+      </Note>
     </>
   );
 }
@@ -341,7 +475,17 @@ function BranchForm({
   );
 }
 
-function TriggerForm({ trigger, onChange }: { trigger: WorkflowTrigger; onChange: (patch: Partial<WorkflowTrigger>) => void }) {
+function TriggerForm({
+  trigger,
+  allowPush,
+  onChange,
+  onAllowPushChange
+}: {
+  trigger: WorkflowTrigger;
+  allowPush: boolean;
+  onChange: (patch: Partial<WorkflowTrigger>) => void;
+  onAllowPushChange: (allow: boolean) => void;
+}) {
   const config = trigger.config as { note?: string; path?: string; secret?: string; cron?: string };
   const setConfig = (patch: Record<string, string>) => onChange({ config: { ...trigger.config, ...patch } });
 
@@ -368,6 +512,34 @@ function TriggerForm({ trigger, onChange }: { trigger: WorkflowTrigger; onChange
         <WebhookFields path={config.path ?? ''} secret={config.secret ?? ''} onChange={setConfig} />
       ) : null}
       {trigger.kind === 'schedule' ? <ScheduleFields cron={config.cron ?? ''} onChange={setConfig} /> : null}
+
+      {/*
+        The arming switch. It lives on the trigger because this is the panel you are in before a
+        run, and it is persisted rather than asked at start time because a schedule fires at 3am
+        with nobody to ask — a prompt would mean the unattended case could never finish, which is
+        the case it exists for.
+      */}
+      <SelectField
+        label="Repository writes"
+        value={allowPush ? 'on' : 'off'}
+        options={[
+          { value: 'off', label: 'Read only' },
+          { value: 'on', label: 'Let this workflow push' }
+        ]}
+        hint={
+          allowPush
+            ? 'Armed. This workflow may branch, commit, push — to any branch, including the default one — and open pull requests. Force-push and reset --hard stay out whatever this says.'
+            : 'Git steps may read and stage, nothing more. A step that tries to commit or push fails and says so.'
+        }
+        onChange={(v) => onAllowPushChange(v === 'on')}
+      />
+      {allowPush ? (
+        <p className="rounded-control border border-warn/40 bg-fill-warn px-3 py-2 text-[12.5px] leading-snug text-text-primary">
+          This workflow can publish work without you. Every run writes what it did to the run log, and{' '}
+          <code className="font-mono">git log</code> in the repository is the other record.
+        </p>
+      ) : null}
+
       <Note>The trigger is where every workflow starts, so it cannot be deleted.</Note>
     </>
   );

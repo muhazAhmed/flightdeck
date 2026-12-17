@@ -78,13 +78,37 @@ export function resolvePath(path: string, context: RunContext): string {
 }
 
 function resolveStep(parts: string[], context: RunContext): string {
-  const [name, field = 'output'] = parts;
+  const [name, field = 'output', ...rest] = parts;
   if (name === undefined) return '';
   const entry = context.steps[normaliseKey(name)];
   if (!entry) return '';
   if (field === 'output') return entry.output;
   if (field === 'status') return entry.status;
+  if (field === 'json') return stringify(dig(parseLooseJson(entry.output), rest));
   return '';
+}
+
+/**
+ * The JSON object inside a step's output, if there is one.
+ *
+ * An `agent` step's output is whatever the model chose to say, and a model asked for JSON will
+ * sometimes wrap it in a sentence or a fenced block however firmly it was told not to. Taking the
+ * outermost `{...}` is what makes `{{ steps.triage.json.project }}` work on a real answer rather
+ * than only on a perfect one — and it is why one step can hand several values to the steps after
+ * it, which `output` alone cannot do.
+ *
+ * Returns undefined on anything that does not parse, so the template resolves empty like every
+ * other unknown path rather than failing the run.
+ */
+function parseLooseJson(text: string): unknown {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start === -1 || end <= start) return undefined;
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
 }
 
 /**

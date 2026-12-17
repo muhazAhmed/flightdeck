@@ -30,6 +30,7 @@ export interface WorkflowEditor {
   /** Write now rather than on the debounce; resolves false if the write failed. */
   flush: () => Promise<boolean>;
   rename: (name: string) => void;
+  setAllowPush: (allow: boolean) => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -188,6 +189,19 @@ export function useWorkflowEditor(workflowId: string): WorkflowEditor {
     [workflowId]
   );
 
+  const setAllowPush = useCallback(
+    (allow: boolean) => {
+      setWorkflow((current) => (current ? { ...current, allowPush: allow } : current));
+      void workflowsApi.setAllowPush(workflowId, allow).catch((err: unknown) => {
+        // Put it back: a switch that stayed on after the server refused would say this workflow can
+        // push when it cannot, which is the one direction this must never be wrong in.
+        setWorkflow((current) => (current ? { ...current, allowPush: !allow } : current));
+        toast.error(messageOf(err), { description: detailOf(err) });
+      });
+    },
+    [workflowId]
+  );
+
   return {
     workflow,
     graph,
@@ -200,6 +214,7 @@ export function useWorkflowEditor(workflowId: string): WorkflowEditor {
     commit,
     flush,
     rename,
+    setAllowPush,
     undo,
     redo,
     // `historyTick` is what makes these recompute; the stacks live in refs so a drag does not

@@ -314,6 +314,8 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
               apply((current) => updateConfig(current, id, patch))
             }
             onTriggerChange={(patch: Partial<WorkflowTrigger>) => apply((current) => updateTrigger(current, patch))}
+            allowPush={workflow.allowPush === true}
+            onAllowPushChange={editor.setAllowPush}
             onDelete={deleteSelection}
             onClose={() => select(null)}
           />

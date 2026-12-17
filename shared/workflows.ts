@@ -31,6 +31,10 @@ export const WORKFLOW_LIMITS = {
   secret: 200,
   /** The most retries a step may be given. Past this it is not a retry, it is a loop. */
   retries: 5,
+  /** A commit message, or a pull request title and body. */
+  message: 2000,
+  /** A branch name. git's own limit is the filesystem's; this is the limit of the readable. */
+  branch: 200,
   headers: 20,
   headerField: 500,
   /** How far from the origin a node may sit. Far enough to never notice; close enough to bound. */
@@ -133,8 +137,31 @@ export interface StepPosition {
 
 /** Hand a prompt to a Claude session in one of the imported projects. */
 export interface AgentStepConfig {
+  /**
+   * Which project this runs in. May be a TEMPLATE rather than a literal id, so a triage step can
+   * choose the repository: `{{ steps.triage.output }}`. Whatever it resolves to is matched against
+   * the stored project list by id and then by name; a value matching neither fails the step.
+   *
+   * It is never joined into a path. The path still comes from the stored project, so rule 5 holds:
+   * a template can only ever select one of the projects you have already imported.
+   */
   projectId?: string;
   prompt?: string;
+  /**
+   * Continue the project's workflow chat instead of starting a throwaway session.
+   *
+   * Off by default, which is the old behaviour: a fresh `--session-id` per step, nothing written to
+   * the chat list. On, the step reuses one chat per project — created on first use, named after the
+   * project, and resumed with `--resume` every run after that. What the agent learned about a
+   * repository last time (how its migrations run, how its front end deploys) is still there the
+   * next time, which is the whole point.
+   *
+   * The cost is real and worth stating: the conversation grows without bound, nothing prunes it, and
+   * two workflows pointed at one project share it. It is a real entry in `state.chats` and readable
+   * through `GET /api/chats?projectId=<id>`, but the Chat page only lists Flight Deck's own chats,
+   * so there is no way to BROWSE it in the UI yet. That is a gap, not a decision.
+   */
+  continueProjectChat?: boolean;
   /** Empty or absent means the CLI's own default. */
   model?: string;
   permissionMode?: PermissionMode;
@@ -167,15 +194,40 @@ export interface HttpStepConfig {
 /**
  * Git operations a workflow may ask for.
  *
- * Reads and staging only. Committing, pushing and switching branches are deliberately absent — see
- * CLAUDE.md rule 6 and the open decision in DECISIONS.md. The list is short on purpose: a kind that
- * exists here is a promise the runner will have to keep.
+ * The first three are reads and staging: always allowed, because none of them publishes anything or
+ * loses work. The last four WRITE, and none of them runs unless the workflow they belong to has
+ * `allowPush` armed — see the comment on `Workflow.allowPush` and the 2026-12-17 decision in
+ * DECISIONS.md, which narrowed CLAUDE.md rule 6 to make them possible.
+ *
+ * Force-push, `reset --hard` and any other history rewrite are absent and stay absent. Arming a
+ * workflow lets it publish work; it does not let it destroy work that cannot be got back. The list
+ * is short on purpose: an operation that exists here is a promise the runner has to keep.
  */
-export type GitOperation = 'status' | 'diff' | 'stage-all';
+export type GitOperation = 'status' | 'diff' | 'stage-all' | 'branch' | 'commit' | 'push' | 'open-pr';
+
+/** The three reads, which any workflow may run. Everything else needs `allowPush`. */
+export const SAFE_GIT_OPERATIONS: readonly GitOperation[] = ['status', 'diff', 'stage-all'];
+
+export function gitOperationWrites(operation: GitOperation): boolean {
+  return !SAFE_GIT_OPERATIONS.includes(operation);
+}
 
 export interface GitStepConfig {
+  /** May be a template. See the note on `AgentStepConfig.projectId`. */
   projectId?: string;
   operation?: GitOperation;
+  /**
+   * `commit`: the commit message. `open-pr`: the pull request title, with anything after the first
+   * blank line becoming the body. Ignored by every other operation. Templated, so a message can
+   * carry the ticket it came from.
+   */
+  message?: string;
+  /**
+   * `branch`: the branch to create and switch to, created from wherever HEAD is. `push`: the branch
+   * to push, defaulting to whatever is checked out. `open-pr`: the base to open against, defaulting
+   * to the repository's default branch. Templated.
+   */
+  branch?: string;
 }
 
 /**
@@ -258,6 +310,19 @@ export interface Workflow {
   /** The user's own one-line note on what this workflow is for. May be empty. */
   description: string;
   version: number;
+  /**
+   * Whether this workflow's `git` steps may write: branch, commit, push and open a pull request.
+   *
+   * **Off unless you turn it on, per workflow, before the run.** It is persisted rather than asked
+   * at start time because a schedule trigger fires with nobody at the keyboard to answer — a prompt
+   * would mean the overnight case could never finish, which is the case it exists for.
+   *
+   * Armed, a workflow may push to any branch including the default one, and merge. That is the
+   * owner's decision of 2026-12-17 (DECISIONS.md, "Workflow outputs vs. the no-push rule"), which
+   * narrowed CLAUDE.md rule 6 from "never" to "not unless this is on". Force-push and `reset --hard`
+   * stay out whatever this says: arming a workflow lets it publish work, not destroy it.
+   */
+  allowPush?: boolean;
   trigger: WorkflowTrigger;
   steps: WorkflowStep[];
   edges: WorkflowEdge[];

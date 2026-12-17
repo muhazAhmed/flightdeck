@@ -152,3 +152,37 @@ test('a body that is not JSON is still available whole', () => {
   assert.equal(fillTemplate('{{ trigger.body }}', context), 'deploy finished');
   assert.equal(fillTemplate('{{ trigger.anything }}', context), '');
 });
+
+test('a step that answers in JSON can hand several values to the steps after it', () => {
+  // `output` alone means one step can pass exactly one thing on. A triage step has to pass the
+  // project, the branch and the title, and this is how.
+  const context: RunContext = { steps: {} };
+  putOutput(context, 'Triage', '{"project":"app","branch":"task/CR-12","title":"Fix the redirect"}', 'succeeded');
+  assert.equal(fillTemplate('{{ steps.Triage.json.project }}', context), 'app');
+  assert.equal(fillTemplate('{{ steps.Triage.json.branch }}', context), 'task/CR-12');
+  assert.equal(fillTemplate('{{ steps.triage.json.title }}', context), 'Fix the redirect');
+});
+
+test('JSON is found even when the model wrapped it in a sentence or a fence', () => {
+  // A model told to answer in JSON will sometimes explain itself first however firmly it was asked
+  // not to. Taking the outermost braces is what makes this work on a real answer.
+  const context: RunContext = { steps: {} };
+  putOutput(context, 'Triage', 'Sure — here is the task:\n```json\n{"project":"app"}\n```\nThat is the one.', 'succeeded');
+  assert.equal(fillTemplate('{{ steps.Triage.json.project }}', context), 'app');
+});
+
+test('a nested value and a list item both resolve', () => {
+  const context: RunContext = { steps: {} };
+  putOutput(context, 'Triage', '{"task":{"key":"CR-12","labels":["bug","urgent"]}}', 'succeeded');
+  assert.equal(fillTemplate('{{ steps.Triage.json.task.key }}', context), 'CR-12');
+  assert.equal(fillTemplate('{{ steps.Triage.json.task.labels.0 }}', context), 'bug');
+});
+
+test('output that is not JSON resolves empty rather than failing the run', () => {
+  // The same rule as every other unknown path: a half-written workflow is the normal state of one
+  // being built, and the run log is where a wrong name becomes obvious.
+  const context: RunContext = { steps: {} };
+  putOutput(context, 'Triage', 'I could not find a task for you.', 'succeeded');
+  assert.equal(fillTemplate('{{ steps.Triage.json.project }}', context), '');
+  assert.equal(fillTemplate('{{ steps.Triage.output }}', context), 'I could not find a task for you.');
+});

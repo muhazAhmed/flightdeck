@@ -49,12 +49,23 @@ not survive restarting the server.** Do not write code, comments or docs that as
 5. **Git paths resolve server-side from a project id.** A path from the client is never passed to
    `simple-git` or a spawn. The same applies to workflows: ids are generated server-side and a request-supplied
    id is only ever matched against a UUID pattern, never joined into a path unchecked.
-6. **The agent never commits, pushes, or switches branches.** It edits the working tree; the human reviews and
-   commits. No `push` or `reset --hard` route exists. The one fast-forward that exists is the self-update
-   (`server/update.ts`), which is `--ff-only` on Flight Deck's own install and refuses on a dirty tree or a
-   divergence. *Open question:* the intended workflow example ends in "push to GitHub and update the ticket",
-   which this rule forbids. That is unresolved and awaiting the owner's decision — see DECISIONS.md, "Workflow
-   outputs vs. the no-push rule". Until it is decided, this rule stands unchanged.
+   A workflow step's `projectId` may be a *template*, so a triage step can choose the repository, and that
+   changes nothing here: what it resolves to is matched against the stored project list by id and then by name
+   (`state.resolveProjectRef`), and the path still comes from the stored project. A template can only ever
+   select a project you have already imported; a value matching none fails the step, and an ambiguous name
+   fails it too rather than guessing which repository to write to.
+6. **The agent never commits, pushes, or switches branches — except from a workflow the owner has armed.**
+   In a chat, on the Chat page, in the terminal: never. It edits the working tree; the human reviews and
+   commits. A workflow is the one exception, and only when its `allowPush` is on: that switch is off by
+   default, set per workflow in the trigger inspector, and snapshotted when a run starts. Armed, its `git`
+   steps may `branch`, `commit`, `push` (to any branch, including the default one) and `open-pr` through `gh`.
+   This narrowing is the owner's decision of 2026-12-17 — see DECISIONS.md, "Workflow outputs vs. the no-push
+   rule", which is now resolved.
+   **Force-push, `reset --hard` and every other history rewrite stay absent at every level**, armed or not:
+   arming a workflow lets it publish work, never destroy work that cannot be got back. `test/gitWrites.test.ts`
+   enforces the line and will fail the build if a new operation is added without deciding which side it is on.
+   The one fast-forward outside all this is the self-update (`server/update.ts`), which is `--ff-only` on
+   Flight Deck's own install and refuses on a dirty tree or a divergence.
 7. **No new dependency without a reason in the commit message.** This tool should stay
    small enough to understand in one sitting.
 8. **No machine, client or personal name anywhere.** Not in code, not in a comment, not in a fixture, not in a

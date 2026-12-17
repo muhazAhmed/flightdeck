@@ -119,3 +119,33 @@ test('a step may ask for retries, within reason', () => {
     assert.match(String(stepsProblem([{ ...base, config: { retries: bad } }])), /retries/);
   }
 });
+
+test('a git step may ask for a write operation, and the shape checker lets it through', () => {
+  // The shape checker's job is "is this storable", not "is this allowed to run". Whether a write
+  // actually happens is the runner's gate on `allowPush`, which is tested separately — a graph that
+  // commits is perfectly storable in a workflow nobody has armed, it just fails when it runs.
+  assert.equal(
+    stepsProblem([step('step-a', { kind: 'git', config: { operation: 'push' } })]),
+    null
+  );
+  assert.equal(
+    stepsProblem([step('step-a', { kind: 'git', config: { operation: 'commit', message: 'Fix the thing' } })]),
+    null
+  );
+});
+
+test('a git operation this server does not have is refused rather than falling back to status', () => {
+  const problem = stepsProblem([step('step-a', { kind: 'git', name: 'Nuke', config: { operation: 'reset-hard' as unknown as undefined } })]);
+  assert.match(String(problem), /git operation this server does not have/);
+});
+
+test('an over-long commit message or branch name is refused', () => {
+  assert.match(
+    String(stepsProblem([step('step-c', { kind: 'git', name: 'C', config: { operation: 'commit', message: 'x'.repeat(WORKFLOW_LIMITS.message + 1) } })])),
+    /message over/
+  );
+  assert.match(
+    String(stepsProblem([step('step-b', { kind: 'git', name: 'B', config: { operation: 'branch', branch: 'b'.repeat(WORKFLOW_LIMITS.branch + 1) } })])),
+    /branch name over/
+  );
+});

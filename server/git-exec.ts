@@ -13,6 +13,11 @@
  * So the remote and config operations spawn `git` themselves: argv array, no shell, and an
  * environment we construct explicitly. simple-git is still used for reads and staging,
  * where it saves real parsing work and is never handed a custom env.
+ *
+ * THIS FILE WRITES, as of the 2026-12-17 decision that narrowed CLAUDE.md rule 6: a workflow the
+ * owner has armed may branch, commit, push and open a pull request through here. The sanitising
+ * above is what makes that safe to do unattended — `GIT_TERMINAL_PROMPT=0` means a missing
+ * credential fails in a second with a readable message instead of hanging a run until its timeout.
  */
 import { spawn } from 'node:child_process';
 
@@ -69,8 +74,25 @@ function childEnv(): NodeJS.ProcessEnv {
  * for ordinary outcomes (nothing to commit, no differences) as well as for failures.
  */
 export function runGit(cwd: string, args: string[], timeoutMs = DEFAULT_TIMEOUT_MS): Promise<GitResult> {
+  return run('git', cwd, args, timeoutMs);
+}
+
+/**
+ * Run one `gh` command, the same way and for the same reasons.
+ *
+ * `gh` is here rather than in tools.ts because this is where a command that runs INSIDE a
+ * repository belongs: `gh pr create` reads the remote and branch from the working directory, which
+ * `tools.probe` has no concept of. It inherits the same sanitised environment, so an editor's
+ * askpass cannot be handed to it either, and the credentials come from `gh auth` — Flight Deck
+ * still never holds a token.
+ */
+export function runGh(cwd: string, args: string[], timeoutMs = DEFAULT_TIMEOUT_MS): Promise<GitResult> {
+  return run('gh', cwd, args, timeoutMs);
+}
+
+function run(command: string, cwd: string, args: string[], timeoutMs: number): Promise<GitResult> {
   return new Promise((resolve) => {
-    const child = spawn('git', args, { cwd, env: childEnv(), shell: false, windowsHide: true });
+    const child = spawn(command, args, { cwd, env: childEnv(), shell: false, windowsHide: true });
 
     let stdout = '';
     let stderr = '';
@@ -88,7 +110,7 @@ export function runGit(cwd: string, args: string[], timeoutMs = DEFAULT_TIMEOUT_
         ok: false,
         code: null,
         stdout,
-        stderr: stderr.trim() || `git ${args[0] ?? ''} timed out after ${Math.round(timeoutMs / 1000)}s`
+        stderr: stderr.trim() || `${command} ${args[0] ?? ''} timed out after ${Math.round(timeoutMs / 1000)}s`
       });
     }, timeoutMs);
 
