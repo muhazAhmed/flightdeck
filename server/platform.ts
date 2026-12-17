@@ -14,6 +14,21 @@ import { fileURLToPath } from 'node:url';
 
 export const isWindows = platform() === 'win32';
 
+/**
+ * The port Fastify listens on, always bound to 127.0.0.1.
+ *
+ * Here rather than in `index.ts` because two other places need the same number: the MCP endpoint's
+ * own URL, which is handed to a `claude` process as a config string, and anything that prints where
+ * the app is. A second `Number(process.env.PORT ?? …)` elsewhere is a bug waiting for the day
+ * somebody sets PORT.
+ */
+export const PORT = Number(process.env.PORT ?? 5174);
+
+/** Where this server answers, for a local process that has to call back into it. */
+export function localOrigin(): string {
+  return `http://127.0.0.1:${PORT}`;
+}
+
 /** Where `state.json` lives. Cross-platform by construction. */
 export function stateDir(): string {
   return join(homedir(), '.flightdeck');

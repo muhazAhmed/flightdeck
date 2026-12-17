@@ -1302,3 +1302,48 @@ no way to reach it.
 left to right leaves a hole the width of its members when it shuts. Stacking members vertically avoids that — the box
 is one node wide either way, so a row of boxes stays a row — at the cost of the edges inside an expanded group
 zigzagging, since ports are on the left and right. The stacked layout is what "Ticket to PR" uses.
+
+### 2026-12-17 · A chat can build a workflow because Flight Deck is an MCP server to it
+
+**The problem.** A chat is `claude` headless with its working directory set to a repository. It does not know Flight
+Deck is running, where workflows are stored or what a step looks like, so asking it for a workflow got a file in the
+repository describing what it would have built. The tool that would build it was one tab away and invisible to it.
+
+**Three ways to close the gap, and why this one.**
+
+- *Let it write `~/.flightdeck/workflows/*.json` itself.* It would be guessing the shape from nothing, writing outside
+  the project it was started in, and skipping the check the editor's own save goes through. A file the editor refuses
+  to open is the likely result.
+- *Have it `curl` the HTTP API.* Better, but a shell command only guesses at a body, and the first thing it needs is a
+  port and a permission to run `curl` at all.
+- *Expose Flight Deck as an MCP server.* A tool schema teaches the shape where a command line only guesses, and the
+  refusal text of a rejected write comes back as something the agent can read and act on. The tools also have names, so
+  they can be pre-approved with `--allowedTools`. That matters more than it sounds: headless has no permission-prompt
+  channel at all (API.md, "Permission modes"), so a tool that is not on the list is simply denied, and nothing a person
+  could click would change that.
+
+**No dependency.** MCP's streamable HTTP lets a server that never pushes to its client answer a POST with plain JSON.
+That half is `initialize`, `ping`, `tools/list` and `tools/call` over JSON-RPC, a few dozen lines in `server/mcp.ts`,
+so the SDK was not added (rule 7). Anything else is `-32601` rather than faked, and `GET /mcp` is a 405 because there
+is no event stream.
+
+**The safety line, as part of the decision.** There are six tools: help, list projects, list workflows, get a workflow,
+create one, and replace a graph. There is no tool to run a workflow, to delete one or to arm one, and
+`set_workflow_graph` refuses outright when the workflow's `allowPush` is already on. An armed workflow is read-only from
+a chat. This is the other half of the narrowing of rule 6 earlier today: that decision rests on arming being a human act
+at the keyboard, and an agent that could set `allowPush` on its own graph would make the switch decorative. As it stands
+a chat may draft a graph that would push once the owner arms it, and its prompt says to tell them so; it may not change
+what a workflow the owner already trusted will do. Writes go through the same `graphProblem` check as the editor, so a
+refused one leaves the stored graph untouched.
+
+**Two smaller calls.** `--strict-mcp-config` is not passed: it would hide the user's own MCP servers, which is where
+the work a chat is asked to turn into a workflow often comes from. And a tool failure, including a crash, is returned
+as a tool result with `isError: true` rather than an RPC error, because the agent can read a result and try again,
+where an RPC error only ends the call.
+
+**What it does not change.** Only Chat-page turns are given the tools; a workflow's own agent steps are not. Nothing is
+queued or retried, and the Workflows page does not poll, so a graph written from a chat appears after a reload.
+
+**What would change it.** A reason for a chat to run a workflow would reopen the line above and should be decided on
+its own, not slipped in as a seventh tool. A client that needs server-sent events would mean writing the other half of
+the transport, or finally paying for the SDK.

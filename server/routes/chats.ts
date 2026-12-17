@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Chat, PermissionMode, UiEvent } from '@shared/types';
 import * as agent from '../agent.js';
 import * as state from '../state.js';
+import { mcpArgs } from '../mcp.js';
 import { readTranscript } from '../transcript.js';
 import { badRequest, notFound } from '../errors.js';
 
@@ -144,7 +145,11 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       (event) => {
         if (!clientGone) send(event);
       },
-      state.read().settings?.maxTurns ?? 0
+      state.read().settings?.maxTurns ?? 0,
+      // Every chat can see Flight Deck's own workflow tools. A chat is the one place a person is
+      // watching, which is why it is here and not in the workflow runner: a graph that edits graphs
+      // is a scheduler, and this project does not build one.
+      mcpArgs()
     );
 
     state.update((s) => {

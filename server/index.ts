@@ -15,8 +15,9 @@ import { workflowRoutes } from './routes/workflows.js';
 import { runRoutes } from './routes/runs.js';
 import { hookRoutes } from './routes/hooks.js';
 import { userRoutes } from './routes/user.js';
+import { mcpRoutes } from './routes/mcp.js';
+import { PORT } from './platform.js';
 
-const PORT = Number(process.env.PORT ?? 5174);
 const isProduction = process.env.NODE_ENV === 'production';
 
 const app = Fastify({
@@ -34,6 +35,9 @@ await app.register(runRoutes);
 // The one route an outside sender calls. Its own plugin scope, because it reads bodies as text.
 await app.register(hookRoutes);
 await app.register(chatRoutes);
+// The second route group meant for a caller that is not the Flight Deck page: a `claude` process
+// this app started, talking MCP back to it. Under `/mcp`, like `hooks`, because it is neither.
+await app.register(mcpRoutes);
 await app.register(userRoutes);
 await app.register(toolRoutes);
 await app.register(settingsRoutes);

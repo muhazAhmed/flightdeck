@@ -2,7 +2,7 @@
 
 Two protocols matter: the **agent stream** (what `claude` emits and how it reaches the
 browser) and the **HTTP/WS routes**. The route list is exactly what `server/index.ts` registers: projects,
-workflows, runs, hooks, chats, settings, tools, update, terminal, user. Everything about the agent stream below was
+workflows, runs, hooks, mcp, chats, settings, tools, update, terminal, user. Everything about the agent stream below was
 captured from a real run against Claude Code 2.1.233 — see
 [`docs/stream-sample.jsonl`](./docs/stream-sample.jsonl).
 
@@ -520,3 +520,67 @@ file is the transcript wherever it was filed.
 | `~/.claude/projects/…` | the CLI's transcripts. Not ours; read only. |
 
 No messages are stored by Flight Deck, and nothing is written inside your repositories.
+
+---
+
+## 3. The MCP endpoint
+
+`POST /mcp` -> a JSON-RPC 2.0 response, or 202 with no body
+`GET /mcp` -> 405
+
+Flight Deck as an MCP server, so a chat can build a workflow instead of describing one. Like `/hooks` it is not under
+`/api`, because its caller is not the Flight Deck page: it is a `claude` process this app started, handed the address
+on its command line (below). It is bound to 127.0.0.1 with the rest of the server and has no auth, the same trade the
+whole app makes.
+
+**Transport.** The simple half of MCP's streamable HTTP, written by hand in `server/mcp.ts` and `server/routes/mcp.ts`
+with no SDK. A JSON-RPC message goes in a POST body and the answer is plain JSON in the reply. A body may be an array
+of messages, and the answer is then an array of the responses. A notification (no `id`, a method starting
+`notifications/`) is answered 202 with no body, and so is a batch made only of them. A body that is not an object or
+an array is a 400 with a `-32700` parse error. An unknown method is `-32601`. This server never pushes to a client, so
+there is no event stream, and `GET /mcp` says so with a 405 rather than holding a socket open.
+
+**Methods.** Only the ones a client needs:
+
+| Method | Answer |
+|---|---|
+| `initialize` | `protocolVersion` (echoing the one the client asked for, or `2025-06-18` when it asked for none), `capabilities: {tools: {listChanged: false}}`, `serverInfo` (`flightdeck`), and a line of `instructions` |
+| `ping` | `{}` |
+| `tools/list` | the six tools below, each with its `inputSchema` |
+| `tools/call` | the tool's output as one text block |
+
+Anything else, including resources and prompts, is `-32601` rather than faked.
+
+**Tools.** They appear to the agent as `mcp__flightdeck__<name>`.
+
+| Tool | What it does |
+|---|---|
+| `workflow_help` | Returns the shape of a workflow: every step kind and its config, the template syntax, layout conventions, limits |
+| `list_projects` | Imported repositories as `{id, name}`. The path is not returned |
+| `list_workflows` | Every workflow's summary, plus whether it is armed |
+| `get_workflow` | One workflow's whole graph |
+| `create_workflow` | An empty workflow (manual trigger, no steps, not armed); returns its id |
+| `set_workflow_graph` | Replaces the trigger, steps, edges and groups that are sent |
+
+There is no tool to run a workflow, delete one or arm one. Arming is the owner's act in the trigger inspector, and
+`set_workflow_graph` refuses a workflow whose `allowPush` is already on, so a chat can draft a graph that would push
+once armed but can never change one that is. A write goes through the same `graphProblem` check the editor's own save
+does, and a refused one leaves the stored graph untouched.
+
+**A tool failure is a tool result, not an RPC error.** It comes back as a normal response whose result has
+`isError: true` and the reason as text, including for an unknown tool name and for a crash. The agent can read a result
+and try again; an RPC error only ends the call.
+
+**What the CLI is given.** Every Chat-page turn adds these to the invocation in section 1 (`mcpArgs()` in
+`server/mcp.ts`, passed from `server/routes/chats.ts`):
+
+```
+--mcp-config '{"mcpServers":{"flightdeck":{"type":"http","url":"http://127.0.0.1:<port>/mcp"}}}'
+--allowedTools mcp__flightdeck__workflow_help mcp__flightdeck__list_projects mcp__flightdeck__list_workflows
+               mcp__flightdeck__get_workflow mcp__flightdeck__create_workflow mcp__flightdeck__set_workflow_graph
+--append-system-prompt '<one paragraph: you are inside Flight Deck; use its tools rather than writing files>'
+```
+
+The allowlist is what makes the calls work at all: headless has no way to ask a human (see "Permission modes"), so a
+tool that is not pre-approved is denied. `--strict-mcp-config` is deliberately not passed, because it would hide the
+user's own MCP servers. Workflow runs do not get any of this; only chat turns do.

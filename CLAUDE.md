@@ -84,10 +84,10 @@ not survive restarting the server.** Do not write code, comments or docs that as
   - `client/app/` shell and sidebar · `client/features/{workflows,projects,chat,terminal,settings,tools,updates}/`
     one folder per page or concern · `client/shared/ui/` the six primitives (Button, IconButton, ConfirmDialog,
     EmptyState, Skeleton, PageHeader) · `client/hooks/`, `client/lib/`, `client/store/`, `client/styles/`
-  - `server/routes/` one file per route group: `projects`, `workflows`, `runs`, `hooks`, `chats`, `settings`,
-    `tools`, `update`, `terminal`, `user`. Wired in `server/index.ts`; nothing else is registered. `hooks` is the
-    only one meant for a caller that is not the Flight Deck page, and the only one under `/hooks` rather than
-    `/api`.
+  - `server/routes/` one file per route group: `projects`, `workflows`, `runs`, `hooks`, `mcp`, `chats`,
+    `settings`, `tools`, `update`, `terminal`, `user`. Wired in `server/index.ts`; nothing else is registered.
+    `hooks` and `mcp` are the two meant for a caller that is not the Flight Deck page — a webhook sender, and a
+    `claude` process this app started — and the only two outside `/api`, under `/hooks` and `/mcp`.
 - **Spawning lives in two files.** Anything that starts the `claude` CLI is in `server/agent.ts`; anything that
   starts a shell is in `server/pty.ts`. (`server/git-exec.ts`, `server/tools.ts` and `server/update.ts` spawn
   `git`/`gh` for short reads; they never start an agent or a shell.)
