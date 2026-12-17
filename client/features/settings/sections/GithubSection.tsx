@@ -1,4 +1,5 @@
-import { CheckCircle2, FolderGit2, RefreshCw } from 'lucide-react';
+import { CheckCircle2, RefreshCw } from 'lucide-react';
+import { GitHubMark } from '@/shared/brands/GitHubMark';
 import { ToolCard } from '@/features/tools/ToolGate';
 import { useTools } from '@/features/tools/useTools';
 import { Button } from '@/shared/ui/Button';
@@ -19,7 +20,7 @@ export function GithubSection() {
 
   if (!tools && !error) {
     return (
-      <Card title="GitHub" icon={<FolderGit2 size={13} />}>
+      <Card title="GitHub" icon={<GitHubMark className="size-3.5" />}>
         <Skeleton className="h-16" />
       </Card>
     );
@@ -27,7 +28,7 @@ export function GithubSection() {
 
   if (!gh) {
     return (
-      <Card title="GitHub" icon={<FolderGit2 size={13} />}>
+      <Card title="GitHub" icon={<GitHubMark className="size-3.5" />}>
         <p className="text-[13px] text-text-secondary">Could not check this machine for the GitHub CLI.</p>
         {error ? (
           <pre className="mt-2 max-h-32 overflow-auto rounded bg-surface-2 p-2 font-mono text-[11.5px] whitespace-pre-wrap text-text-secondary">
@@ -45,7 +46,7 @@ export function GithubSection() {
   // Signed in: the state worth saying in one line, with the way to re-check it and nothing else.
   if (gh.installed && gh.account) {
     return (
-      <Card title="GitHub" icon={<FolderGit2 size={13} />}>
+      <Card title="GitHub" icon={<GitHubMark className="size-3.5" />}>
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-[13px] text-text-primary">
@@ -68,7 +69,7 @@ export function GithubSection() {
   // Missing or signed out: the same card the rest of the app uses, so there is one explanation of this
   // problem and one fix for it.
   return (
-    <Card title="GitHub" icon={<FolderGit2 size={13} />}>
+    <Card title="GitHub" icon={<GitHubMark className="size-3.5" />}>
       <ToolCard tool={gh} checks={checks} loading={loading} onRecheck={() => void recheck()} onSignIn={signIn} />
     </Card>
   );

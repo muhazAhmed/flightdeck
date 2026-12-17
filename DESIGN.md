@@ -109,14 +109,28 @@ Drawn in one place — `client/features/workflows/kinds.ts` — as an icon and a
 canvas, the palette, the inspector and the workflow cards all show the same tile. The classes are written out
 in full rather than built from the kind name, because Tailwind reads source text and not runtime strings.
 
-### The product mark
+### Marks
 
-`client/app/Mark.tsx`: a paper dart folded down the middle, drawn in `currentColor` so it takes whatever accent
-is set in Settings. Two paths at different opacities — the fold is the only reason it reads as paper rather
-than as a triangle. It appears as a 26px accent tile in the sidebar header and stays when the rail collapses.
-`public/favicon.svg` is the same geometry with the default accent baked in, because a favicon is fetched
-outside the document and cannot read a CSS variable; the PNG favicon stays behind it as a fallback. If one
-changes, change both.
+Three drawn marks, all in `currentColor`, so each takes the colour of whatever surface it lands on.
+
+| Mark | File | Where |
+|---|---|---|
+| Flight Deck | `client/app/Mark.tsx` | Sidebar header, at 19px in `--accent-bright`; stays when the rail collapses |
+| Claude | `client/shared/brands/ClaudeMark.tsx` | `agent` step tiles, the step palette, Settings → Defaults for new work |
+| GitHub | `client/shared/brands/GitHubMark.tsx` | Sidebar account card (filled disc), Settings → GitHub |
+
+The product mark is a rocket: body with the porthole knocked out by `fill-rule: evenodd`, two fins, and a
+thrust trail, with the trailing parts at lower opacity so the climb has a direction. `public/favicon.svg` is
+the same geometry with the default accent baked in, because a favicon is fetched outside the document and
+cannot read a CSS variable; the PNG favicon stays behind it as a fallback. **If one changes, change both.**
+
+The two brand marks exist because lucide ships none, and a cloud standing in for GitHub or a sparkle standing
+in for Claude both said something vaguer than the truth — every `agent` step is Claude specifically. One path
+each, hand-drawn, rather than a dependency. The Claude burst is eleven spokes at uneven angles and two
+lengths; the unevenness is the character of the mark, and a tidy twelve-point asterisk reads as a snowflake.
+
+A brand mark takes a `className` and nothing else, where a lucide icon takes `size`, `strokeWidth` and more.
+`KIND_STYLE` therefore types its icons as the intersection, and callers pass only a class.
 
 ### Terminal
 
@@ -217,9 +231,10 @@ One sidebar, one page, nothing floating. `AppShell` renders the sidebar and whic
   adds no token; everything below is an existing one.
   - **Ground.** A vertical gradient from `--surface-1` at the top to `--bg-base` at the bottom, with a
     `--border-subtle` right edge. A tall flat panel reads as a blank margin; this is the least that stops it.
-  - **Header.** The wordmark alone, 14.5px semibold at `-0.015em`, starting on the same vertical line as every
-    icon below it (the rail gutter plus a row's own padding). No logo mark: at this size it read as a sticker on
-    a clean panel, and the window already carries it as the favicon. The collapse button is
+  - **Header.** The product mark at 19px in `--accent-bright`, then the wordmark, 14.5px semibold at
+    `-0.015em`, starting on the same vertical line as every icon below it (the rail gutter plus a row's own
+    padding). The mark is drawn, not a raster: the PNG that was here first read as a sticker at this size,
+    which is what a blurry 22px bitmap looks like. The collapse button is
     `--text-muted` and hidden (`opacity-0`) until the rail is hovered or it takes focus — the header is a
     wordmark, not a toolbar. Collapsed, it is always visible, because it is then the only way back.
   - **Groups.** Two labelled sections — **Build** (Workflows, Projects) and **Work** (Chat, Terminal) — then a
@@ -233,8 +248,10 @@ One sidebar, one page, nothing floating. `AppShell` renders the sidebar and whic
     hover of that row only. They are real keys (`client/hooks/useNavShortcuts.ts`); a hint for a key that did
     nothing would be a lie.
   - **Footer.** The GitHub account `gh` is signed in as (or "Not signed in", or "Checking…") as a bordered
-    `--surface-1` card: a caption in the group-label style over the account in `--text-secondary`. Opens
-    Settings. Status is carried by the word, never by the icon alone.
+    `--surface-1` card: the GitHub mark in a 28px `--text-primary` disc, a caption in the group-label style
+    over the account in `--text-secondary`, and a chevron. Opens Settings. Status is carried by the word,
+    never by the icon alone. An accent wash pools at the foot of the rail
+    (`radial-gradient` of `--accent-subtle`, 224px tall) so a tall column has somewhere to end.
 - **Pages.** Each opens with a `PageHeader` (title, optional subtitle capped near 65 characters, actions on the
   right). The title is the only heading at its size: a page with two 24px headings has no entry point.
 - **Settings** has four sections (General, Assistant, Terminal, Updates), each a column of `Card`s of `Row`s
@@ -246,6 +263,21 @@ One sidebar, one page, nothing floating. `AppShell` renders the sidebar and whic
 ## The workflow canvas
 
 `client/features/workflows/editor/`. Every value is an existing token; the canvas adds none.
+
+- **Header.** One 56px row, left to right: back arrow, the name as a borderless input that shows its border on
+  hover, the save badge, then a spacer, then `</>` (the stored JSON), **Run**, undo, redo and `⋮`. Run is the
+  only primary button on the page, because running is the only thing here that touches a repository.
+  - The **save badge** is `✓ Saved · 3m ago` when clean — a `--success` tick, the word, and when the file was
+    last written. The tick is green because "on disk" is a success, one of the two things green may mean; it
+    appears only in the clean state, so it never marks work still in flight as done. The other three states
+    ("Unsaved changes", "Saving…", "Not saved" in `--danger`) show the word alone.
+  - **`⋮`** holds what you do *to* a workflow rather than inside it: copy its id, and delete it behind a
+    confirm. Everything that acts on the graph is on the canvas or in the inspector; a menu repeating them
+    would be a second place to look for the same thing.
+  - **`</>`** opens the stored JSON read-only, over a scrim, with its path and a copy button. Read-only on
+    purpose: editing text the canvas also owns is two sources of truth. Its overlay is `z-40`/`z-50` — the
+    editor floats the palette, inspector and run panel at `z-10` in the root stacking context, and a portalled
+    dialog at `auto` opens underneath all three.
 
 - **Surface.** A dot grid on the ground: `radial-gradient(var(--border) 1px, transparent 1px)`, the tile sized to
   twice the 8px snap grid and scaled with zoom, offset so dots sit where nodes snap. Panning moves the dots with

@@ -1,4 +1,5 @@
-import { ShieldAlert, Sparkles } from 'lucide-react';
+import { Info, ShieldAlert } from 'lucide-react';
+import { ClaudeMark } from '@/shared/brands/ClaudeMark';
 import { MODEL_OPTIONS, type PermissionMode, type Settings } from '@shared/types';
 import { Card } from '../controls/Card';
 import { Choice } from '../controls/Choice';
@@ -27,7 +28,7 @@ interface SectionProps {
 export function AgentSection({ settings, onUpdate }: SectionProps) {
   return (
     <>
-      <Card title="Defaults for new work" icon={<Sparkles size={14} />}>
+      <Card title="Defaults for new work" icon={<ClaudeMark className="size-3.5" />}>
         <Row
           label="Model for new chats"
           hint="Each chat can still be switched individually. Default leaves the choice to your CLI configuration."
@@ -70,7 +71,7 @@ export function AgentSection({ settings, onUpdate }: SectionProps) {
         </Row>
       </Card>
 
-      <Card title="What is not here" icon={<Sparkles size={14} />} muted>
+      <Card title="What is not here" icon={<Info size={14} />} muted>
         <p className="text-[13px] leading-5 text-text-muted">
           There is no manual approval mode, because this CLI has no channel to ask through — a prompt
           Flight Deck could not answer would hang the run. Tool restrictions and per-project overrides

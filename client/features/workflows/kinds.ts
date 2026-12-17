@@ -1,5 +1,13 @@
-import { Clock, GitBranch, Globe, MousePointerClick, Split, Sparkles, StickyNote, type LucideIcon } from 'lucide-react';
+import type { ReactElement } from 'react';
+import { Clock, GitBranch, Globe, MousePointerClick, Split, StickyNote, type LucideIcon } from 'lucide-react';
 import type { StepKind, TriggerKind } from '@shared/workflows';
+import { ClaudeMark } from '@/shared/brands/ClaudeMark';
+
+/**
+ * What an icon in these tables has to accept. lucide components take far more than this, but a
+ * hand-drawn brand mark takes a class and nothing else, and the two have to be interchangeable.
+ */
+type KindIcon = LucideIcon | ((props: { className?: string }) => ReactElement);
 
 /**
  * One icon and one tint per kind of step, in one place.
@@ -10,8 +18,8 @@ import type { StepKind, TriggerKind } from '@shared/workflows';
  *
  * The tints are CATEGORY, never STATUS — see the comment on the tokens in `styles/tokens.css`.
  */
-export const KIND_STYLE: Record<StepKind, { icon: LucideIcon; tile: string; ink: string }> = {
-  agent: { icon: Sparkles, tile: 'bg-kind-agent-fill text-kind-agent', ink: 'text-kind-agent' },
+export const KIND_STYLE: Record<StepKind, { icon: KindIcon; tile: string; ink: string }> = {
+  agent: { icon: ClaudeMark, tile: 'bg-kind-agent-fill text-kind-agent', ink: 'text-kind-agent' },
   http: { icon: Globe, tile: 'bg-kind-http-fill text-kind-http', ink: 'text-kind-http' },
   git: { icon: GitBranch, tile: 'bg-kind-git-fill text-kind-git', ink: 'text-kind-git' },
   branch: { icon: Split, tile: 'bg-kind-branch-fill text-kind-branch', ink: 'text-kind-branch' },

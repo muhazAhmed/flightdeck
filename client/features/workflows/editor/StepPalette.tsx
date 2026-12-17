@@ -36,7 +36,7 @@ export function StepPalette({ onAdd }: StepPaletteProps) {
   return (
     <div className="absolute top-4 left-4 z-10 w-[260px] rounded-card border border-border-subtle bg-surface-1 shadow-raise">
       <div className="flex items-center justify-between px-3 pt-2.5 pb-1">
-        <h2 className="text-[12px] font-medium text-text-secondary">Add a step</h2>
+        <h2 className="text-[12px] font-medium text-text-secondary">Add a node</h2>
         <button
           type="button"
           onClick={() => setOpen(false)}
@@ -57,7 +57,7 @@ export function StepPalette({ onAdd }: StepPaletteProps) {
               className="flex w-full items-start gap-2.5 rounded-control px-2 py-1.5 text-left hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
             >
               <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-control ${tile}`}>
-                <Icon className="size-3.5" strokeWidth={2.25} aria-hidden />
+                <Icon className="size-3.5" />
               </span>
               <span className="flex min-w-0 flex-col">
                 <span className="text-[13px] font-medium text-text-primary">{STEP_LABELS[kind]}</span>

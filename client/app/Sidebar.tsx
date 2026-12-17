@@ -1,6 +1,6 @@
-// Lucide carries no brand marks, so GitHub is the cloud it is: the remote, not the logo.
-import { Cloud, MessagesSquare, PanelLeft, Settings, SquareTerminal, Workflow, Folders } from 'lucide-react';
+import { ChevronRight, MessagesSquare, PanelLeft, Settings, SquareTerminal, Workflow, Folders } from 'lucide-react';
 import { useTools } from '@/features/tools/useTools';
+import { GitHubMark } from '@/shared/brands/GitHubMark';
 import { SHORTCUT_VIEWS, shortcutLabel } from '@/hooks/useNavShortcuts';
 import { cn } from '@/lib/cn';
 import { useWorkspace, type View } from '@/store/workspace';
@@ -73,9 +73,7 @@ export function Sidebar() {
         {/* The mark is a drawn tile now, not the old PNG that read as a sticker at this size. It
             stays when the rail collapses, because then it is the only thing left saying where you
             are. */}
-        <span className="grid size-[26px] shrink-0 place-items-center rounded-[7px] bg-accent text-accent-fg shadow-card">
-          <Mark className="size-[15px]" />
-        </span>
+        <Mark className="size-[19px] shrink-0 text-accent-bright" />
         {collapsed ? null : (
           <span className="flex-1 truncate text-[14.5px] font-semibold tracking-[-0.015em] text-text-primary">
             Flight Deck
@@ -136,14 +134,21 @@ export function Sidebar() {
           collapsed ? 'mx-2.5 mb-3 justify-center px-0 py-2' : 'mx-2.5 mb-3 px-2.5 py-2'
         )}
       >
-        <Cloud className="size-[17px] shrink-0 text-text-muted" strokeWidth={1.75} />
+        {/* The real mark, in a filled disc: an account row wants a face, and a line drawing beside
+            two lines of text read as one more nav icon. */}
+        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-text-primary text-surface-1">
+          <GitHubMark className="size-[15px]" />
+        </span>
         {collapsed ? null : (
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-text-muted">GitHub</span>
-            <span className="truncate text-[12.5px] text-text-secondary">
-              {gh?.account ?? (gh ? 'Not signed in' : 'Checking…')}
+          <>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-text-muted">GitHub</span>
+              <span className="truncate text-[12.5px] text-text-secondary">
+                {gh?.account ?? (gh ? 'Not signed in' : 'Checking…')}
+              </span>
             </span>
-          </span>
+            <ChevronRight className="size-4 shrink-0 text-text-muted" strokeWidth={1.75} />
+          </>
         )}
       </button>
     </nav>

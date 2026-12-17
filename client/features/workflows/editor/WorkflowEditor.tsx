@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ListChecks, Play, Redo2, Undo2 } from 'lucide-react';
+import { ArrowLeft, Check, Code2, ListChecks, Play, Redo2, Undo2 } from 'lucide-react';
 import type { RunStepStatus } from '@shared/runs';
 import type { BranchOutput, StepKind, StepPosition, WorkflowTrigger } from '@shared/workflows';
 import { useProjects } from '@/features/projects/useProjects';
 import { Button } from '@/shared/ui/Button';
+import { ConfirmDialog, type ConfirmRequest } from '@/shared/ui/ConfirmDialog';
 import { IconButton } from '@/shared/ui/IconButton';
+import { workflowsApi } from '../api';
 import { Canvas } from './Canvas';
+import { WorkflowJsonDialog } from './WorkflowJsonDialog';
+import { WorkflowMenu } from './WorkflowMenu';
 import { Inspector } from './Inspector';
 import { RunPanel } from './RunPanel';
 import { StepPalette } from './StepPalette';
@@ -68,6 +72,8 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
   const [size, setSize] = useState({ width: 1200, height: 800 });
   const run = useWorkflowRun(workflowId);
   const [showRun, setShowRun] = useState(false);
+  const [showJson, setShowJson] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
 
   const warnings = useMemo(() => (graph ? graphWarnings(graph) : []), [graph]);
 
@@ -217,8 +223,13 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
           aria-label="Workflow name"
           className="min-w-0 max-w-[32ch] flex-1 rounded-control border border-transparent bg-transparent px-2 py-1 text-[14px] font-medium text-text-primary hover:border-border-subtle focus:border-accent-bright focus:outline-none"
         />
-        <SaveBadge state={editor.saveState} />
+        <SaveBadge state={editor.saveState} at={workflow.updatedAt} />
         <div className="flex-1" />
+        <IconButton
+          label="View the stored JSON"
+          icon={<Code2 className="size-4" strokeWidth={1.75} />}
+          onClick={() => setShowJson(true)}
+        />
         {/* Running is the one thing here that touches a repository, so it is the one primary button. */}
         <Button
           variant="primary"
@@ -252,6 +263,22 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
           icon={<Redo2 className="size-4" strokeWidth={1.75} />}
           disabled={!editor.canRedo}
           onClick={editor.redo}
+        />
+        <WorkflowMenu
+          onCopyId={() => void navigator.clipboard.writeText(workflow.id)}
+          onDelete={() =>
+            setConfirm({
+              title: `Delete ${workflow.name}?`,
+              description: 'The workflow file is removed from disk. This cannot be undone.',
+              files: [`${workflow.name} — ${graph?.steps.length ?? 0} step${graph?.steps.length === 1 ? '' : 's'}`],
+              confirmLabel: 'Delete workflow',
+              tone: 'danger',
+              onConfirm: async () => {
+                await workflowsApi.remove(workflow.id);
+                onBack();
+              }
+            })
+          }
         />
       </header>
 
@@ -305,6 +332,9 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
           />
         ) : null}
       </div>
+
+      <WorkflowJsonDialog workflow={workflow} open={showJson} onOpenChange={setShowJson} />
+      <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
     </div>
   );
 }
@@ -315,7 +345,7 @@ export function WorkflowEditor({ workflowId, onBack }: WorkflowEditorProps) {
  * Shown always rather than only when something is wrong: autosave that is invisible is autosave you
  * do not trust, and "Saved" beside the name is the whole reason there is no save button.
  */
-function SaveBadge({ state }: { state: SaveState }) {
+function SaveBadge({ state, at }: { state: SaveState; at: string }) {
   const text: Record<SaveState, string> = {
     clean: 'Saved',
     pending: 'Unsaved changes',
@@ -323,6 +353,30 @@ function SaveBadge({ state }: { state: SaveState }) {
     error: 'Not saved'
   };
   return (
-    <span className={`text-[12px] ${state === 'error' ? 'text-danger' : 'text-text-muted'}`}>{text[state]}</span>
+    <span
+      className={`flex shrink-0 items-center gap-1.5 text-[12px] ${state === 'error' ? 'text-danger' : 'text-text-muted'}`}
+    >
+      {/* The tick is green because "on disk" is a success, which is one of the two things green is
+          allowed to mean. It appears only in the clean state, so it never marks work that is still
+          in flight as done. */}
+      {state === 'clean' ? <Check className="size-3.5 shrink-0 text-success" strokeWidth={2.5} /> : null}
+      {text[state]}
+      {/* When it was last written, so "Saved" is a fact with a time on it rather than a mood. */}
+      {state === 'clean' ? (
+        <>
+          <span aria-hidden>·</span>
+          <time dateTime={at}>{sinceSave(at)}</time>
+        </>
+      ) : null}
+    </span>
   );
+}
+
+/** How long ago the file was written, in as few characters as will still be read. */
+function sinceSave(iso: string): string {
+  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1440) return `${Math.round(minutes / 60)}h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }

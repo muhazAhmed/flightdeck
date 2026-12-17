@@ -1,10 +1,21 @@
-import { useMemo, useState } from 'react';
-import { LayoutGrid, List, Plus, Search, Trash2, Workflow as WorkflowIcon } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import {
+  Clock,
+  LayoutGrid,
+  List,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Workflow as WorkflowIcon,
+  Zap
+} from 'lucide-react';
 import { TRIGGER_KINDS, type TriggerKind, type WorkflowSummary } from '@shared/workflows';
 import { cn } from '@/lib/cn';
 import { Button } from '@/shared/ui/Button';
 import { ConfirmDialog, type ConfirmRequest } from '@/shared/ui/ConfirmDialog';
-import { IconButton } from '@/shared/ui/IconButton';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useWorkspace } from '@/store/workspace';
 import { NewWorkflowDialog } from './NewWorkflowDialog';
@@ -70,61 +81,63 @@ export function WorkflowsPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title="Workflows" subtitle="Graphs you draw once and run on your own repositories.">
+        {/* Search and the layout toggle sit on the title's line, where the eye already is when it
+            arrives; the chips go below because they are a reading of the list, not a control of
+            the page. Both appear only once there is more than one workflow to sort through. */}
+        {workflows.length > 1 ? (
+          <>
+            <label className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-text-muted" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search workflows…"
+                aria-label="Search workflows"
+                className="h-9 w-[220px] rounded-control border border-border-subtle bg-surface-1 pr-2.5 pl-8 text-[12.5px] text-text-primary placeholder:text-text-muted focus:border-accent-bright focus:outline-none"
+              />
+            </label>
+            <div className="flex items-center gap-0.5 rounded-control border border-border-subtle bg-surface-1 p-0.5">
+              {([['grid', LayoutGrid, 'Grid'], ['list', List, 'List']] as const).map(([value, Icon, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setLayout(value)}
+                  aria-pressed={layout === value}
+                  aria-label={`${label} view`}
+                  title={`${label} view`}
+                  className={cn(
+                    'grid size-7 place-items-center rounded-chip transition-colors duration-(--duration-fast)',
+                    layout === value ? 'bg-accent-subtle text-accent-bright' : 'text-text-muted hover:text-text-primary'
+                  )}
+                >
+                  <Icon className="size-4" strokeWidth={2} />
+                </button>
+              ))}
+            </div>
+          </>
+        ) : null}
         <Button variant="primary" onClick={() => setCreating(true)}>
           <Plus className="size-4" strokeWidth={2} />
           New workflow
         </Button>
       </PageHeader>
 
-      {/* The toolbar only appears once there is something to sort through. On one workflow it would
-          be three controls above a single card. */}
       {workflows.length > 1 ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-10 pb-4">
-          <label className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-text-muted" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search workflows…"
-              aria-label="Search workflows"
-              className="h-8 w-[220px] rounded-control border border-border-subtle bg-surface-1 pr-2.5 pl-8 text-[12.5px] text-text-primary placeholder:text-text-muted focus:border-accent-bright focus:outline-none"
+        <div className="flex flex-wrap items-center gap-1.5 px-10 pb-4">
+          <Chip label="All" count={workflows.length} active={filter === 'all'} onClick={() => setFilter('all')} />
+          {TRIGGER_KINDS.filter((kind) => counts[kind] > 0).map((kind) => (
+            <Chip
+              key={kind}
+              label={TRIGGER_STYLE[kind].label}
+              count={counts[kind]}
+              active={filter === kind}
+              onClick={() => setFilter(filter === kind ? 'all' : kind)}
             />
-          </label>
-
-          <div className="flex items-center gap-1.5">
-            <Chip label="All" count={workflows.length} active={filter === 'all'} onClick={() => setFilter('all')} />
-            {TRIGGER_KINDS.filter((kind) => counts[kind] > 0).map((kind) => (
-              <Chip
-                key={kind}
-                label={TRIGGER_STYLE[kind].label}
-                count={counts[kind]}
-                active={filter === kind}
-                onClick={() => setFilter(filter === kind ? 'all' : kind)}
-              />
-            ))}
-          </div>
-
-          <div className="ml-auto flex items-center gap-0.5 rounded-control border border-border-subtle bg-surface-1 p-0.5">
-            {([['grid', LayoutGrid, 'Grid'], ['list', List, 'List']] as const).map(([value, Icon, label]) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setLayout(value)}
-                aria-pressed={layout === value}
-                aria-label={`${label} view`}
-                title={`${label} view`}
-                className={cn(
-                  'grid size-6 place-items-center rounded-chip transition-colors duration-(--duration-fast)',
-                  layout === value ? 'bg-accent-subtle text-accent-bright' : 'text-text-muted hover:text-text-primary'
-                )}
-              >
-                <Icon className="size-3.5" strokeWidth={2} />
-              </button>
-            ))}
-          </div>
+          ))}
         </div>
       ) : null}
+
 
       <div className="min-h-0 flex-1 overflow-y-auto px-10 pb-10">
         {loading ? <p className="text-[13px] text-text-muted">Loading…</p> : null}
@@ -223,6 +236,15 @@ function Chip({
   );
 }
 
+function MetaChip({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-chip bg-surface-2 px-1.5 py-0.5 whitespace-nowrap">
+      {icon}
+      {children}
+    </span>
+  );
+}
+
 function WorkflowCard({
   workflow,
   layout,
@@ -237,17 +259,15 @@ function WorkflowCard({
   const { icon: Icon, label, tile } = TRIGGER_STYLE[workflow.trigger];
   const row = layout === 'list';
 
+  // Three facts, three chips of equal weight: how it starts, how big it is, when it last changed.
+  // Each carries its own icon so the row is scannable without reading any of the words.
   const meta = (
-    <div className="pointer-events-none flex items-center gap-2 text-[11.5px] text-text-muted">
-      <span className="inline-flex items-center gap-1 rounded-chip bg-surface-2 px-1.5 py-0.5">
-        <Icon className="size-3" strokeWidth={2} />
-        {label}
-      </span>
-      <span className="tabular">
-        {workflow.stepCount} step{workflow.stepCount === 1 ? '' : 's'}
-      </span>
-      <span aria-hidden>·</span>
-      <span>Edited {when(workflow.updatedAt)}</span>
+    <div className="pointer-events-none flex items-center gap-1.5 text-[11.5px] text-text-muted">
+      <MetaChip icon={<Icon className="size-3" strokeWidth={2} />}>{label}</MetaChip>
+      <MetaChip icon={<Zap className="size-3" strokeWidth={2} />}>
+        <span className="tabular">{workflow.stepCount}</span> step{workflow.stepCount === 1 ? '' : 's'}
+      </MetaChip>
+      <MetaChip icon={<Clock className="size-3" strokeWidth={2} />}>Edited {when(workflow.updatedAt)}</MetaChip>
     </div>
   );
 
@@ -255,7 +275,7 @@ function WorkflowCard({
     <li
       className={cn(
         'group relative rounded-card border border-border-subtle bg-surface-1 shadow-card transition-[box-shadow,border-color] duration-(--duration-fast) hover:border-border hover:shadow-raise focus-within:border-accent-bright',
-        row ? 'flex items-center gap-3 px-4 py-3' : 'p-4'
+        row ? 'flex items-center gap-3 px-4 py-3' : 'flex flex-col p-4'
       )}
     >
       {/* The whole card opens it. A button stretched behind the content rather than wrapped around
@@ -267,61 +287,82 @@ function WorkflowCard({
         className="absolute inset-0 z-0 rounded-card focus:outline-none"
       />
 
-      {/* The tile is the trigger, in the trigger's own colour: how a workflow starts is the first
-          thing you want to know about it, and it is what the chips above filter on. */}
-      <span
-        className={cn(
-          'pointer-events-none relative z-10 grid shrink-0 place-items-center rounded-control',
-          tile,
-          row ? 'size-8' : 'size-9'
-        )}
-      >
-        <Icon className={row ? 'size-4' : 'size-[18px]'} strokeWidth={2} aria-hidden />
-      </span>
-
-      {/* Transparent to the pointer so the open-button behind it still gets the click; the delete
-          control inside opts back in. */}
-      <div className={cn('pointer-events-none relative z-10 min-w-0', row ? 'flex-1' : 'mt-3')}>
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="pointer-events-none truncate text-[14px] font-medium tracking-[-0.01em] text-text-primary">
-            {workflow.name}
-          </h2>
-          {row ? null : (
-            <IconButton
-              label={`Delete ${workflow.name}`}
-              icon={<Trash2 className="size-4" strokeWidth={1.75} />}
-              tone="danger"
-              revealOnGroupHover
-              className="pointer-events-auto"
-              onClick={onDelete}
-            />
-          )}
-        </div>
-        <p
+      {/* Tile, then the words, then the menu — one row in both layouts. The tile is the trigger in
+          the trigger's own colour: how a workflow starts is the first thing you want to know about
+          it, and it is what the chips above filter on. */}
+      {/* Transparent to the pointer as a whole, so the open-button stretched behind the card still
+          gets the click. The only thing inside that wants the pointer is the menu, which opts back
+          in; everything else here is text. */}
+      <div className="pointer-events-none relative z-10 flex items-start gap-3">
+        <span
           className={cn(
-            'pointer-events-none mt-0.5 text-[12.5px] text-text-muted',
-            row ? 'truncate' : 'line-clamp-2 min-h-[2lh]'
+            'pointer-events-none grid shrink-0 place-items-center rounded-control',
+            tile,
+            row ? 'size-8' : 'size-9'
           )}
         >
-          {workflow.description || 'No description.'}
-        </p>
-        {row ? null : <div className="mt-4">{meta}</div>}
+          <Icon className={row ? 'size-4' : 'size-[18px]'} strokeWidth={2} aria-hidden />
+        </span>
+
+        {/* Transparent to the pointer so the open-button behind it still gets the click. */}
+        <div className="pointer-events-none min-w-0 flex-1">
+          <h2 className="truncate text-[14px] font-medium tracking-[-0.01em] text-text-primary">{workflow.name}</h2>
+          <p className={cn('mt-0.5 text-[12.5px] text-text-muted', row ? 'truncate' : 'line-clamp-2')}>
+            {workflow.description || 'No description.'}
+          </p>
+        </div>
+
+        {row ? <div className="pointer-events-none hidden shrink-0 sm:block">{meta}</div> : null}
+
+        <CardMenu name={workflow.name} onOpen={onOpen} onDelete={onDelete} />
       </div>
 
-      {row ? (
-        <>
-          <div className="pointer-events-none relative z-10 hidden shrink-0 sm:block">{meta}</div>
-          <IconButton
-            label={`Delete ${workflow.name}`}
-            icon={<Trash2 className="size-4" strokeWidth={1.75} />}
-            tone="danger"
-            revealOnGroupHover
-            className="relative z-10"
-            onClick={onDelete}
-          />
-        </>
-      ) : null}
+      {row ? null : <div className="pointer-events-none relative z-10 mt-4">{meta}</div>}
     </li>
+  );
+}
+
+/**
+ * The card's overflow.
+ *
+ * It replaced a bare trash icon on hover, which was the only thing a card could do and also the one
+ * thing nobody wants to hit by accident. A menu takes two deliberate clicks to delete and leaves
+ * room for entries that are not destructive.
+ */
+function CardMenu({ name, onOpen, onDelete }: { name: string; onOpen: () => void; onDelete: () => void }) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger
+        aria-label={`More for ${name}`}
+        // Quiet until the card is pointed at, but never when the menu is open or it is focused.
+        className="pointer-events-auto relative z-10 grid size-6 shrink-0 place-items-center rounded-chip text-text-muted opacity-0 transition-colors duration-(--duration-fast) group-hover:opacity-100 hover:bg-surface-2 hover:text-text-primary focus-visible:opacity-100 data-[state=open]:bg-surface-2 data-[state=open]:text-text-primary data-[state=open]:opacity-100"
+      >
+        <MoreHorizontal className="size-4" strokeWidth={1.75} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={4}
+          className="z-50 w-48 rounded-md border border-border-default bg-surface-2 p-1 shadow-(--shadow-popover)"
+        >
+          <DropdownMenu.Item
+            onSelect={onOpen}
+            className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-text-secondary outline-none hover:bg-surface-3 hover:text-text-primary"
+          >
+            <Pencil className="size-3.5 shrink-0" strokeWidth={1.75} />
+            Open in the editor
+          </DropdownMenu.Item>
+          <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
+          <DropdownMenu.Item
+            onSelect={onDelete}
+            className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-danger outline-none hover:bg-fill-danger"
+          >
+            <Trash2 className="size-3.5 shrink-0" strokeWidth={1.75} />
+            Delete workflow
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 

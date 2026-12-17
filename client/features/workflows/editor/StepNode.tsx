@@ -88,7 +88,7 @@ export function StepNode({
       style={{ left: step.position.x, top: step.position.y, width: NODE_WIDTH, height }}
     >
       <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-control ${tile}`}>
-        <Icon className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden />
+        <Icon className="h-3.5 w-3.5" />
       </div>
       {/* Branch reserves room on the right for its true/false labels. */}
       <div className={`min-w-0 flex-1 ${isBranch ? 'pr-9' : ''}`}>

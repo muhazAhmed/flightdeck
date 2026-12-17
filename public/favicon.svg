@@ -7,8 +7,10 @@
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <rect width="32" height="32" rx="7.5" fill="#6d28d9"/>
-  <g transform="translate(4 4) scale(1)" fill="#ffffff">
-    <path d="M12 2.2 3.4 21.4 12 17.2Z" opacity="0.65"/>
-    <path d="M12 2.2 20.6 21.4 12 17.2Z"/>
+  <g transform="translate(4 4)" fill="#ffffff">
+    <path fill-rule="evenodd" d="M21.3 2.7a9.9 9.9 0 0 0-8.6 2.8L9.4 8.8l5.8 5.8 3.3-3.3a9.9 9.9 0 0 0 2.8-8.6ZM16.4 8.4a1.6 1.6 0 1 1-2.3-2.3 1.6 1.6 0 0 1 2.3 2.3Z"/>
+    <path opacity="0.75" d="M8.2 10 4.9 11a1.4 1.4 0 0 0-.6 2.3l1.6 1.6 3.6-3.6Z"/>
+    <path opacity="0.75" d="M13 15.8l-3.6 3.6 1.6 1.6a1.4 1.4 0 0 0 2.3-.6l1-3.3Z"/>
+    <path opacity="0.55" d="M2.4 17.3a1 1 0 0 1 1.4 1.4l-1.5 1.5a1 1 0 0 1-1.4-1.4ZM5.2 20.1a1 1 0 0 1 1.4 1.4l-.7.7a1 1 0 1 1-1.4-1.4Z"/>
   </g>
 </svg>
