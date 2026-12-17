@@ -139,6 +139,31 @@ export function edgeMidpoint(from: Point, to: Point): Point {
   };
 }
 
+/**
+ * The same curve turned ninety degrees: down out of one node and down into the next.
+ *
+ * Side ports assume the next node is to the right. When it is directly BELOW instead — which is how
+ * the steps inside a group are stacked — a side-to-side edge has to travel a whole node's width
+ * backwards to get there, and bulges out and back across the nodes to do it. Going down is both
+ * shorter and honest about where the flow is heading.
+ */
+export function downEdgePath(from: Point, to: Point): string {
+  const distance = Math.abs(to.y - from.y);
+  const handle = Math.min(Math.max(distance / 2, 20), 120);
+  return `M ${from.x} ${from.y} C ${from.x} ${from.y + handle}, ${to.x} ${to.y - handle}, ${to.x} ${to.y}`;
+}
+
+export function downEdgeMidpoint(from: Point, to: Point): Point {
+  const distance = Math.abs(to.y - from.y);
+  const handle = Math.min(Math.max(distance / 2, 20), 120);
+  const c1 = { x: from.x, y: from.y + handle };
+  const c2 = { x: to.x, y: to.y - handle };
+  return {
+    x: (from.x + 3 * c1.x + 3 * c2.x + to.x) / 8,
+    y: (from.y + 3 * c1.y + 3 * c2.y + to.y) / 8
+  };
+}
+
 export interface Box {
   x: number;
   y: number;
@@ -195,6 +220,62 @@ export function boxInputPoint(box: Box): Point {
 /** Where an edge leaves a group box: its right-hand side, vertically centred. */
 export function boxOutputPoint(box: Box): Point {
   return { x: box.x + box.width, y: box.y + box.height / 2 };
+}
+
+/**
+ * Whether an edge between these two boxes reads better going down than across.
+ *
+ * Only when the target is BOTH not clear to the right and fully below: that is the vertical stack,
+ * and nothing else. An edge that doubles back to a node beside or above its source still goes out
+ * sideways, where its long sweep is the readable signal that the flow turned round.
+ */
+export function routesDown(from: Box, to: Box): boolean {
+  return to.x < from.x + from.width && to.y >= from.y + from.height;
+}
+
+export function bottomPoint(box: Box): Point {
+  return { x: box.x + box.width / 2, y: box.y + box.height };
+}
+
+export function topPoint(box: Box): Point {
+  return { x: box.x + box.width / 2, y: box.y };
+}
+
+/**
+ * A branch's two outputs along the bottom edge, at a third and two thirds of its width.
+ *
+ * The same thirds as the side ports, turned through ninety degrees, so "true" and "false" stay two
+ * visibly separate places to leave from however the edge is routed.
+ */
+export function branchBottomPoint(box: Box, output: 'true' | 'false'): Point {
+  return { x: box.x + (output === 'true' ? box.width / 3 : (box.width * 2) / 3), y: box.y + box.height };
+}
+
+/** `branchOutputPoint` against a box rather than a position, for code that already has one. */
+export function branchBoxOutputPoint(box: Box, output: 'true' | 'false'): Point {
+  return { x: box.x + box.width, y: box.y + (output === 'true' ? box.height / 3 : (box.height * 2) / 3) };
+}
+
+/** The input port is a 10px dot centred on the arrival point: half of it, plus a gap to see. */
+export const PORT_CLEARANCE = 10;
+/** A down edge arrives at a bare top edge, so it only has to not quite touch it. */
+export const TOP_CLEARANCE = 4;
+
+/**
+ * Where an arrow actually ends — short of the node, so the head never lands under the port dot.
+ *
+ * The path is shortened here rather than the arrowhead being pulled back with the marker's `refX`.
+ * A `refX` pullback is measured along the path's tangent at the very end, so an edge that is still
+ * curving hard at its last pixel leaves the head floating beside the line instead of on it. Ending
+ * the path early keeps the two together whatever the curve does on the way in.
+ */
+export function arrivalPoint(box: Box, down: boolean): Point {
+  if (down) {
+    const top = topPoint(box);
+    return { x: top.x, y: top.y - TOP_CLEARANCE };
+  }
+  const input = boxInputPoint(box);
+  return { x: input.x - PORT_CLEARANCE, y: input.y };
 }
 
 /**
