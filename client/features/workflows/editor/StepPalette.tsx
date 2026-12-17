@@ -10,7 +10,7 @@ export interface StepPaletteProps {
 const ENTRIES: { kind: StepKind; description: string }[] = [
   { kind: 'agent', description: 'Hand a prompt to Claude in one of your projects.' },
   { kind: 'http', description: 'Call an API and keep the response.' },
-  { kind: 'git', description: 'Read status or diff, or stage changes. Never commits.' },
+  { kind: 'git', description: 'Read, stage, or — once this workflow is armed — commit and push.' },
   { kind: 'branch', description: 'If / else: follow one of two paths.' },
   { kind: 'note', description: 'A label for the canvas. Does nothing when run.' }
 ];
